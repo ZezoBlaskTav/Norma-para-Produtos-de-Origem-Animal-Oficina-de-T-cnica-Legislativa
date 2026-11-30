@@ -3,6 +3,7 @@ import {
   ArrowRight,
   BookOpen,
   CheckCircle2,
+  ClipboardList,
   FileDiff,
   FilePlus2,
   Scale,
@@ -18,7 +19,9 @@ import {
 } from '../data/templates';
 
 interface GuiaOrientacaoViewProps {
-  onNavigate: (tab: 'guia' | 'editor' | 'ajuste' | 'auditor') => void;
+  onNavigate: (
+    tab: 'guia' | 'diagnostico' | 'editor' | 'ajuste' | 'auditor'
+  ) => void;
   onLoadModeloDecreto: () => void;
 }
 
@@ -103,8 +106,16 @@ export const GuiaOrientacaoView: React.FC<GuiaOrientacaoViewProps> = ({
           <div className="lg:col-span-4 flex flex-col gap-2.5 lg:items-end justify-center">
             <button
               type="button"
-              onClick={onLoadModeloDecreto}
+              onClick={() => onNavigate('diagnostico')}
               className="w-full lg:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+            >
+              <ClipboardList className="w-4 h-4" />
+              <span>Questionário de necessidade</span>
+            </button>
+            <button
+              type="button"
+              onClick={onLoadModeloDecreto}
+              className="w-full lg:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
             >
               <FilePlus2 className="w-4 h-4" />
               <span>Abrir modelo de decreto</span>

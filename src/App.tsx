@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   BookOpen,
   Check,
+  ClipboardList,
   Cloud,
   Database,
   FileDown,
@@ -44,6 +45,7 @@ import {
   exportNormaToPdf,
 } from './utils/exporters';
 import { GuiaOrientacaoView } from './components/GuiaOrientacaoView';
+import { QuestionarioNecessidadeView } from './components/QuestionarioNecessidadeView';
 import { EditorEstruturadoView } from './components/EditorEstruturadoView';
 import { AjusteNormaView } from './components/AjusteNormaView';
 import {
@@ -128,6 +130,7 @@ import { useFirestoreAutosave } from './hooks/useFirestoreAutosave';
 
 type ActiveTab =
   | 'guia'
+  | 'diagnostico'
   | 'editor'
   | 'ajuste'
   | 'auditor'
@@ -171,6 +174,11 @@ const TAB_INFO: Record<
     label: 'Guia de Orientação',
     breadcrumb: 'Guia Prático de Técnica Legislativa',
     icon: BookOpen,
+  },
+  diagnostico: {
+    label: 'Questionário de Necessidade',
+    breadcrumb: 'Diagnóstico Guiado de Necessidade Normativa',
+    icon: ClipboardList,
   },
   editor: {
     label: 'Editor Estruturado',
@@ -2491,6 +2499,30 @@ export function App() {
                   setActiveTab('editor');
                 })();
               }}
+            />
+          )}
+          {activeTab === 'diagnostico' && (
+            <QuestionarioNecessidadeView
+              onCreateDraftFromDiagnostico={async (tailoredDoc) => {
+                await handlePrepareNewDraftSlot();
+                setDoc({
+                  ...tailoredDoc,
+                  updatedAt: new Date().toISOString(),
+                });
+                setActiveTab('editor');
+              }}
+              onOpenAjusteFromDiagnostico={(partialMeta) => {
+                setAltMeta((prev) => ({
+                  ...prev,
+                  ...partialMeta,
+                }));
+                setActiveTab('ajuste');
+              }}
+              onOpenAuditor={() => {
+                setAuditSourceMode('avulso');
+                setActiveTab('auditor');
+              }}
+              onOpenEditor={() => setActiveTab('editor')}
             />
           )}
           {activeTab === 'editor' && (
