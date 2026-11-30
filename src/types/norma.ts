@@ -135,8 +135,22 @@ export interface AlteracaoMetadata {
 
 export type AuditSeverity = 'erro' | 'alerta' | 'info';
 
+export type Lc95RequirementId =
+  | 'epigrafe'
+  | 'ementa'
+  | 'preambulo'
+  | 'numeracao_artigos'
+  | 'estrutura_capitulos'
+  | 'pontuacao_incisos'
+  | 'clareza_precisao'
+  | 'remissoes_coerencia'
+  | 'vigencia'
+  | 'revogacoes'
+  | 'alteracoes_nr';
+
 export interface AuditFinding {
   id: string;
+  criterioId?: Lc95RequirementId;
   severidade: AuditSeverity;
   regra: string;
   local: string;

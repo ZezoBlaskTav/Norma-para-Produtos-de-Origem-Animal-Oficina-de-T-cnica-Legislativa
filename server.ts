@@ -49,10 +49,85 @@ interface EmentaSuggestionResponse {
   modeloUtilizado: string;
 }
 
+type Lc95RequirementKey =
+  | 'epigrafe'
+  | 'ementa'
+  | 'preambulo'
+  | 'numeracao_artigos'
+  | 'estrutura_capitulos'
+  | 'pontuacao_incisos'
+  | 'clareza_precisao'
+  | 'remissoes_coerencia'
+  | 'vigencia'
+  | 'revogacoes'
+  | 'alteracoes_nr';
+
+const LC95_REQUIREMENT_GUIDANCE: Record<
+  Lc95RequirementKey,
+  { titulo: string; criterio: string }
+> = {
+  epigrafe: {
+    titulo: 'Epígrafe e identificação oficial (Art. 4º da LC nº 95/1998)',
+    criterio:
+      'Verificar abertura com espécie normativa, número oficial, data por extenso em caixa alta e ausência de pendências ("___").',
+  },
+  ementa: {
+    titulo: 'Ementa objetiva (Art. 5º da LC nº 95/1998)',
+    criterio:
+      'Avaliar síntese clara do objeto, verbo na 3ª pessoa do singular, ausência de repetição da espécie na abertura, concisão e ponto final.',
+  },
+  preambulo: {
+    titulo: 'Preâmbulo e ordem de execução (Art. 6º da LC nº 95/1998)',
+    criterio:
+      'Conferir indicação da autoridade competente, fundamento legal adequado, fórmula de execução com dois-pontos e ausência de considerandos prolixos.',
+  },
+  numeracao_artigos: {
+    titulo: 'Numeração de artigos e parágrafos (Art. 10, I e III, da LC nº 95/1998)',
+    criterio:
+      'Checar ordinal até 9º, cardinal a partir de 10, sequência contínua sem saltos ou duplicidades, uso de "Parágrafo único." quando único e sufixos alfabéticos em inserções.',
+  },
+  estrutura_capitulos: {
+    titulo: 'Divisão em Títulos e Capítulos (Art. 10, V e VI, da LC nº 95/1998)',
+    criterio:
+      'Validar coerência temática dos agrupamentos, sequência romana correta e reinício de "CAPÍTULO I" a cada novo Título.',
+  },
+  pontuacao_incisos: {
+    titulo: 'Pontuação e desdobramento de incisos e alíneas (Art. 10, II e IV, da LC nº 95/1998)',
+    criterio:
+      'Verificar dois-pontos antes de incisos/alíneas, ponto e vírgula em itens intermediários e paralelismo sintático entre o caput e os incisos.',
+  },
+  clareza_precisao: {
+    titulo: 'Clareza, precisão e concisão redacional (Art. 11 da LC nº 95/1998)',
+    criterio:
+      'Identificar termos imprecisos ("etc.", "e/ou", "dentre outros"), latinismos, siglas não definidas, frases longas ou ambiguidades.',
+  },
+  remissoes_coerencia: {
+    titulo: 'Coerência de remissões e citações de artigos (Art. 11, II, "c", da LC nº 95/1998)',
+    criterio:
+      'Cruzar cada citação interna (art., §, parágrafo único, inciso, alínea, Capítulo/Título) e externa com o respectivo texto citado: identificar dispositivos inexistentes, autorremissões circulares e sobretudo citações que NÃO CONDIZEM com o assunto ou regra descrita no trecho citante (ex.: o texto afirma "nos termos do art. X sobre multas", mas o art. X trata de outro assunto). Quando houver divergência temática, indicar exatamente o que diz o dispositivo citado e sugerir o dispositivo compatível.',
+  },
+  vigencia: {
+    titulo: 'Cláusula de vigência (Art. 8º da LC nº 95/1998)',
+    criterio:
+      'Confirmar presença da cláusula de entrada em vigor e coerência da vacatio legis ou data certa indicada.',
+  },
+  revogacoes: {
+    titulo: 'Citação expressa de revogações (Art. 9º da LC nº 95/1998)',
+    criterio:
+      'Verificar se há enumeração expressa e individualizada dos atos ou dispositivos revogados, reprimindo cláusula genérica ("revogam-se as disposições em contrário") ou vaga.',
+  },
+  alteracoes_nr: {
+    titulo: 'Alteração de norma vigente e marcação (NR) (Art. 12 da LC nº 95/1998)',
+    criterio:
+      'Avaliar delimitação entre aspas, linhas pontilhadas em trechos mantidos, sufixos alfabéticos (Art. 4º-A) e marcação "(NR)" ao final dos dispositivos alterados.',
+  },
+};
+
 interface AuditAnalyzeRequestBody {
   modelPreset: FreeModelPresetId;
   tipo: string;
   texto: string;
+  requisitosSelecionados: Lc95RequirementKey[];
 }
 
 interface AuditFindingResponseItem {
@@ -68,6 +143,60 @@ interface AuditAnalyzeResponse {
   pontuacaoConformidade: number;
   apontamentos: AuditFindingResponseItem[];
   pontosPositivos: string[];
+  modeloUtilizado: string;
+  requisitosAuditados?: Lc95RequirementKey[];
+}
+
+type ArtigoAssistAction =
+  | 'redigir_rascunho'
+  | 'aprimorar_tecnica'
+  | 'desdobrar_incisos'
+  | 'simplificar_clareza'
+  | 'gerar_paragrafo';
+
+interface ArtigoAssistTargetInput {
+  numeroLabel: string;
+  titulo: string;
+  capitulo: string;
+  secao: string;
+  subsecao: string;
+  caput: string;
+  paragrafos: string[];
+  incisos: Array<{
+    texto: string;
+    alineas: string[];
+  }>;
+}
+
+interface ArtigoAssistNeighborInput {
+  numeroLabel: string;
+  capitulo: string;
+  caput: string;
+}
+
+interface ArtigoAssistRequestBody {
+  modelPreset: FreeModelPresetId;
+  acao: ArtigoAssistAction;
+  instrucaoUsuario: string;
+  tipo: string;
+  esfera: string;
+  ementa: string;
+  fundamentoLegal: string;
+  artigoAlvo: ArtigoAssistTargetInput;
+  artigosVizinhos: ArtigoAssistNeighborInput[];
+}
+
+interface ArtigoAssistResponse {
+  acao: ArtigoAssistAction;
+  caputSugerido: string;
+  incisosSugeridos: Array<{
+    texto: string;
+    alineas: string[];
+  }>;
+  paragrafosSugeridos: Array<{
+    texto: string;
+  }>;
+  observacaoLegistica: string;
   modeloUtilizado: string;
 }
 
@@ -310,7 +439,7 @@ function checkRateLimit(uid: string): boolean {
   const prev = (rateBuckets.get(uid) || []).filter((ts) => ts > tenMinAgo);
   const lastMinuteCount = prev.filter((ts) => ts > oneMinAgo).length;
 
-  if (lastMinuteCount >= 8 || prev.length >= 25) {
+  if (lastMinuteCount >= 12 || prev.length >= 40) {
     rateBuckets.set(uid, prev);
     return false;
   }
@@ -498,12 +627,27 @@ function sanitizeAuditRequest(raw: unknown):
     };
   }
 
+  const requisitosSelecionados: Lc95RequirementKey[] = Array.isArray(
+    obj.requisitosSelecionados
+  )
+    ? Array.from(
+        new Set(
+          obj.requisitosSelecionados
+            .map((item) => cleanText(item, 40) as Lc95RequirementKey)
+            .filter((key) =>
+              Object.prototype.hasOwnProperty.call(LC95_REQUIREMENT_GUIDANCE, key)
+            )
+        )
+      ).slice(0, 10)
+    : [];
+
   return {
     ok: true,
     data: {
       modelPreset: modelResolution.config.id,
       tipo,
       texto,
+      requisitosSelecionados,
     },
   };
 }
@@ -740,28 +884,54 @@ async function callGeminiAuditWithRetry(
   const isTech = Boolean(payload.tipo && TECH_NORMA_TIPOS.has(payload.tipo));
   const modelSpec = FREE_MODEL_PRESETS[payload.modelPreset];
 
-  const systemInstruction = isTech
+  const hasSelectedReqs = payload.requisitosSelecionados.length > 0;
+  const reqFocusBlock = hasSelectedReqs
+    ? payload.requisitosSelecionados
+        .map((key, idx) => {
+          const info = LC95_REQUIREMENT_GUIDANCE[key];
+          return `${idx + 1}. ${info.titulo}: ${info.criterio}`;
+        })
+        .join('\n')
+    : '';
+
+  const systemInstruction = isTech && !hasSelectedReqs
     ? [
         'Você é um auditor sênior de documentação técnica (ABNT NBR 6024, ISO 9001 e redação técnica brasileira).',
         'Realize uma auditoria semântica e estrutural do texto técnico enviado.',
         'Avalie: clareza de objetivo e escopo, numeração progressiva (1., 1.1, 1.1.1), definição inequívoca de responsabilidades/prazos, consistência terminológica e ausência de ambiguidades operacionais.',
         'Retorne JSON estrito com: resumoGeral (2 a 3 frases objetivas), pontuacaoConformidade (inteiro de 0 a 100), apontamentos (até 8 itens prioritários com severidade erro|alerta|info, regra, local, descricao e sugestao prática) e pontosPositivos (até 5 itens).',
       ].join('\n')
-    : [
-        'Você é um auditor sênior de Técnica Legislativa e Legística brasileira (Lei Complementar nº 95/1998, Decreto nº 12.002/2024 e Manual de Redação da Presidência da República).',
-        'Realize uma auditoria semântica, estrutural e redacional aprofundada do ato normativo enviado.',
-        'Verifique especialmente:',
-        '1. Epígrafe e ementa (art. 4º e 5º da LC 95/98): precisão do objeto e ausência de repetição da espécie na ementa.',
-        '2. Preâmbulo e ordem de execução (art. 6º da LC 95/98 e art. 14 do Decreto 12.002/2024): pertinência do fundamento de competência e ausência de considerandos prolixos.',
-        '3. Articulação, ordem lógica e clareza (art. 10 e art. 11 da LC 95/98): frase única por caput/inciso, coerência entre caput e incisos, remissões corretas, prazos e competências claros, ausência de ambiguidades ou siglas não definidas.',
-        '4. Vigência e revogação expressa (art. 8º e art. 9º da LC 95/98): vedação a revogação genérica e clareza da entrada em vigor.',
-        'Retorne JSON estrito com: resumoGeral (2 a 3 frases objetivas), pontuacaoConformidade (inteiro de 0 a 100), apontamentos (até 8 achados relevantes com severidade erro|alerta|info, regra, local, descricao e sugestao prática) e pontosPositivos (até 5 pontos). Não invente dispositivos ausentes do texto.',
-      ].join('\n');
+    : hasSelectedReqs
+      ? [
+          'Você é um auditor sênior de Técnica Legislativa e Legística brasileira (Lei Complementar nº 95/1998, Decreto nº 12.002/2024 e Manual de Redação da Presidência da República).',
+          'O usuário ativou a AUDITORIA DIRECIONADA contra requisitos específicos da LC nº 95/1998.',
+          'Verifique o texto ESTRITA e PRIORITARIAMENTE contra os requisitos selecionados abaixo, em vez de emitir comentários fora desse escopo:',
+          reqFocusBlock,
+          'Para cada requisito selecionado que apresente falha ou risco, registre apontamento claro indicando o artigo da LC nº 95/1998, o local exato no texto e a correção prática. Para requisitos selecionados atendidos adequadamente, confirme-os em pontosPositivos.',
+          'Retorne JSON estrito com: resumoGeral (2 a 3 frases focadas nos requisitos selecionados), pontuacaoConformidade (inteiro de 0 a 100 considerando os critérios selecionados), apontamentos (até 8 achados relevantes com severidade erro|alerta|info, regra, local, descricao e sugestao prática) e pontosPositivos (até 5 pontos). Não invente dispositivos ausentes do texto.',
+        ].join('\n')
+      : [
+          'Você é um auditor sênior de Técnica Legislativa e Legística brasileira (Lei Complementar nº 95/1998, Decreto nº 12.002/2024 e Manual de Redação da Presidência da República).',
+          'Realize uma auditoria semântica, estrutural e redacional aprofundada do ato normativo enviado.',
+          'Verifique especialmente:',
+          '1. Epígrafe e ementa (art. 4º e 5º da LC 95/98): precisão do objeto e ausência de repetição da espécie na ementa.',
+          '2. Preâmbulo e ordem de execução (art. 6º da LC 95/98 e art. 14 do Decreto 12.002/2024): pertinência do fundamento de competência e ausência de considerandos prolixos.',
+          '3. Articulação, ordem lógica, clareza e coerência das citações (art. 10 e art. 11 da LC 95/98): frase única por caput/inciso, coerência entre caput e incisos, validação cruzada de cada artigo/§/inciso citado com o conteúdo real daquele dispositivo (sinalizando se uma citação aponta para artigo inexistente ou que não condiz com o assunto do texto), prazos e competências claros e ausência de ambiguidades.',
+          '4. Vigência e revogação expressa (art. 8º e art. 9º da LC 95/98): vedação a revogação genérica e clareza da entrada em vigor.',
+          'Retorne JSON estrito com: resumoGeral (2 a 3 frases objetivas), pontuacaoConformidade (inteiro de 0 a 100), apontamentos (até 8 achados relevantes com severidade erro|alerta|info, regra, local, descricao e sugestao prática) e pontosPositivos (até 5 pontos). Não invente dispositivos ausentes do texto.',
+        ].join('\n');
 
   const prompt = [
     payload.tipo
       ? `Espécie documental informada: ${payload.tipo}`
       : 'Espécie documental: identificar a partir do texto enviado.',
+    ...(hasSelectedReqs
+      ? [
+          `Requisitos da LC nº 95/1998 selecionados para esta auditoria: ${payload.requisitosSelecionados
+            .map((key) => LC95_REQUIREMENT_GUIDANCE[key].titulo)
+            .join('; ')}.`,
+        ]
+      : []),
     '',
     'TEXTO INTEGRAL PARA AUDITORIA:',
     payload.texto,
@@ -896,6 +1066,480 @@ async function callGeminiAuditWithRetry(
         pontuacaoConformidade,
         apontamentos,
         pontosPositivos,
+        modeloUtilizado: modelSpec.label,
+        ...(hasSelectedReqs
+          ? { requisitosAuditados: payload.requisitosSelecionados }
+          : {}),
+      };
+    } catch (error) {
+      lastError = error;
+      if (attempt < 2 && isRetryableGeminiError(error)) {
+        const delayMs = 450 * Math.pow(2, attempt);
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        continue;
+      }
+      throw error;
+    }
+  }
+
+  throw lastError;
+}
+
+const VALID_ARTIGO_ACTIONS = new Set<ArtigoAssistAction>([
+  'redigir_rascunho',
+  'aprimorar_tecnica',
+  'desdobrar_incisos',
+  'simplificar_clareza',
+  'gerar_paragrafo',
+]);
+
+function sanitizeArtigoAssistRequest(raw: unknown):
+  | { ok: true; data: ArtigoAssistRequestBody }
+  | { ok: false; status: number; message: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, status: 400, message: 'Corpo da requisição inválido.' };
+  }
+
+  const obj = raw as Record<string, unknown>;
+  const modelResolution = resolveModelPreset(obj.modelPreset, 'flash-padrao');
+  if (!modelResolution.ok) {
+    return {
+      ok: false,
+      status: modelResolution.status,
+      message: modelResolution.message,
+    };
+  }
+
+  const acaoRaw = cleanText(obj.acao, 40) as ArtigoAssistAction;
+  if (!VALID_ARTIGO_ACTIONS.has(acaoRaw)) {
+    return {
+      ok: false,
+      status: 400,
+      message: 'Ação de assistência solicitada é inválida.',
+    };
+  }
+
+  const tipo = cleanText(obj.tipo, 80);
+  if (!VALID_NORMA_TIPOS.has(tipo)) {
+    return {
+      ok: false,
+      status: 400,
+      message: 'Espécie normativa inválida ou não informada.',
+    };
+  }
+
+  const rawAlvo = obj.artigoAlvo;
+  if (!rawAlvo || typeof rawAlvo !== 'object' || Array.isArray(rawAlvo)) {
+    return {
+      ok: false,
+      status: 400,
+      message: 'Dados do artigo selecionado não informados.',
+    };
+  }
+
+  const alvoObj = rawAlvo as Record<string, unknown>;
+  const paragrafos = Array.isArray(alvoObj.paragrafos)
+    ? alvoObj.paragrafos
+        .slice(0, 20)
+        .map((p) => {
+          if (typeof p === 'string') return cleanText(p, 1200);
+          if (p && typeof p === 'object') {
+            return cleanText((p as Record<string, unknown>).texto, 1200);
+          }
+          return '';
+        })
+        .filter(Boolean)
+    : [];
+
+  const incisos = Array.isArray(alvoObj.incisos)
+    ? alvoObj.incisos
+        .slice(0, 25)
+        .map((inc) => {
+          if (!inc || typeof inc !== 'object') return null;
+          const incRec = inc as Record<string, unknown>;
+          const texto = cleanText(incRec.texto, 700);
+          const alineas = Array.isArray(incRec.alineas)
+            ? incRec.alineas
+                .slice(0, 20)
+                .map((al) => {
+                  if (typeof al === 'string') return cleanText(al, 450);
+                  if (al && typeof al === 'object') {
+                    return cleanText((al as Record<string, unknown>).texto, 450);
+                  }
+                  return '';
+                })
+                .filter(Boolean)
+            : [];
+          if (!texto && alineas.length === 0) return null;
+          return { texto, alineas };
+        })
+        .filter((v): v is { texto: string; alineas: string[] } => v !== null)
+    : [];
+
+  const artigoAlvo: ArtigoAssistTargetInput = {
+    numeroLabel: cleanText(alvoObj.numeroLabel, 40) || 'Artigo',
+    titulo: cleanText(alvoObj.titulo, 220),
+    capitulo: cleanText(alvoObj.capitulo, 220),
+    secao: cleanText(alvoObj.secao, 220),
+    subsecao: cleanText(alvoObj.subsecao, 220),
+    caput: cleanText(alvoObj.caput, 2600),
+    paragrafos,
+    incisos,
+  };
+
+  const instrucaoUsuario = cleanText(obj.instrucaoUsuario, 500);
+  const ementa = cleanText(obj.ementa, 800);
+
+  if (
+    acaoRaw !== 'redigir_rascunho' &&
+    !artigoAlvo.caput &&
+    artigoAlvo.incisos.length === 0 &&
+    artigoAlvo.paragrafos.length === 0
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      message:
+        'Escreva um rascunho inicial no dispositivo ou escolha "Redigir / completar artigo" para gerar do zero.',
+    };
+  }
+
+  if (
+    acaoRaw === 'redigir_rascunho' &&
+    !artigoAlvo.caput &&
+    !instrucaoUsuario &&
+    !ementa &&
+    !artigoAlvo.capitulo &&
+    !artigoAlvo.titulo
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      message:
+        'Informe ao menos uma instrução curta, um título/capítulo ou a ementa da norma para orientar a redação.',
+    };
+  }
+
+  const artigosVizinhos: ArtigoAssistNeighborInput[] = Array.isArray(
+    obj.artigosVizinhos
+  )
+    ? obj.artigosVizinhos
+        .slice(0, 12)
+        .map((v): ArtigoAssistNeighborInput | null => {
+          if (!v || typeof v !== 'object') return null;
+          const rec = v as Record<string, unknown>;
+          const caput = cleanText(rec.caput, 350);
+          if (!caput) return null;
+          return {
+            numeroLabel: cleanText(rec.numeroLabel, 40) || 'Artigo',
+            capitulo: cleanText(rec.capitulo, 160),
+            caput,
+          };
+        })
+        .filter((v): v is ArtigoAssistNeighborInput => v !== null)
+    : [];
+
+  return {
+    ok: true,
+    data: {
+      modelPreset: modelResolution.config.id,
+      acao: acaoRaw,
+      instrucaoUsuario,
+      tipo,
+      esfera: cleanText(obj.esfera, 200),
+      ementa,
+      fundamentoLegal: cleanText(obj.fundamentoLegal, 600),
+      artigoAlvo,
+      artigosVizinhos,
+    },
+  };
+}
+
+function stripDevicePrefix(raw: string): string {
+  return raw
+    .replace(
+      /^(?:Art\.\s*\d+(?:º|°)?(?:\s*[-–]\s*[A-Z])?\.?|Parágrafo único\.?|§\s*\d+(?:º|°)?\.?|[IVXLCDM]+\s*[-–.]\s*|[a-z]\)\s*|\d+(?:\.\d+)*\.?\s*)/i,
+      ''
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function normalizeIncisoText(raw: string): string {
+  const cleaned = stripDevicePrefix(raw).replace(/[.;:]+\s*$/, '').trim();
+  return cleaned;
+}
+
+async function callGeminiArtigoAssistWithRetry(
+  ai: GoogleGenAI,
+  payload: ArtigoAssistRequestBody
+): Promise<ArtigoAssistResponse> {
+  const isTech = TECH_NORMA_TIPOS.has(payload.tipo);
+  const modelSpec = FREE_MODEL_PRESETS[payload.modelPreset];
+
+  const actionDirectives: Record<ArtigoAssistAction, string> = {
+    redigir_rascunho: isTech
+      ? 'Elabore ou complete este item operacional com clareza objetiva, verbos de ação precisos e eventuais subitens/alíneas necessários ao cumprimento técnico.'
+      : 'Redija ou complete este artigo de forma técnica, impessoal e precisa em estrita conformidade com os arts. 10 e 11 da LC nº 95/1998, coerente com a ementa, capítulo e dispositivos vizinhos.',
+    aprimorar_tecnica: isTech
+      ? 'Reescreva e aprimore o item e seus subitens mantendo o sentido técnico original, eliminando ambiguidades e padronizando termos conforme a ABNT NBR 6024.'
+      : 'Reescreva e aprimore o artigo (caput, incisos, alíneas e parágrafos) mantendo exatamente a intenção jurídica original, aplicando ordem direta, frase única por dispositivo, concordância rigorosa e técnica da LC nº 95/1998.',
+    desdobrar_incisos: isTech
+      ? 'Estruture o conteúdo deste item em um texto introdutório conciso (terminado em ":") acompanhado de alíneas claras e ordenadas, e subitens complementares se necessário.'
+      : 'Desdobre o conteúdo do caput em um enunciado introdutório breve (encerrado com dois-pontos ":") e incisos objetivos iniciados com letra minúscula (sem numeração romana no texto), preservando parágrafos necessários.',
+    simplificar_clareza:
+      'Simplifique a redação aplicando Linguagem Simples e direta (Decreto nº 12.002/2024): elimine redundâncias, termos arcaicos, construções passivas excessivas e ambiguidades, sem perder rigor técnico ou jurídico.',
+    gerar_paragrafo: isTech
+      ? 'Mantenha o item principal intacto (retorne caputSugerido vazio "") e proponha 1 a 2 subitens complementares úteis (ex.: exceções, registro de não conformidade, periodicidade ou responsabilidade de conferência).'
+      : 'Mantenha o caput e os incisos atuais intactos (retorne caputSugerido vazio "" e incisosSugeridos vazio []) e proponha 1 a 2 parágrafos complementares juridicamente pertinentes (ex.: exceção à regra, prazo, comprovação documental ou critério operacional).',
+  };
+
+  const systemInstruction = isTech
+    ? [
+        'Você é um especialista sênior em normalização técnica (ABNT NBR 6024 e ISO 9001) e redação administrativa brasileira.',
+        `Tarefa solicitada: ${actionDirectives[payload.acao]}`,
+        'Regras de formatação do JSON:',
+        '1. Nunca inclua prefixos numéricos ou de letra no texto (não escreva "1.1", "a)", "Item 1") — o editor numera automaticamente.',
+        '2. Se houver alíneas em incisosSugeridos, cada item deve representar uma alínea limpa e objetiva.',
+        '3. paragrafosSugeridos representam subitens operacionais vinculados ao item.',
+        '4. observacaoLegistica deve explicar em 1 ou 2 frases objetivas o ajuste realizado segundo boas práticas técnicas.',
+      ].join('\n')
+    : [
+        'Você é um especialista sênior em Técnica Legislativa e Legística brasileira (Lei Complementar nº 95/1998, arts. 10 e 11; Decreto nº 12.002/2024; Manual de Redação da Presidência da República).',
+        `Tarefa solicitada: ${actionDirectives[payload.acao]}`,
+        'Regras obrigatórias de estrutura e pontuação do JSON:',
+        '1. NUNCA inclua "Art. Xº", "§ 1º", "Parágrafo único.", "I -", "a)" dentro dos campos de texto — o editor aplica a numeração e a pontuação final de incisos/alíneas automaticamente.',
+        '2. caputSugerido: frase única, impessoal, iniciada com letra maiúscula, encerrada com "." (ou ":" quando houver incisosSugeridos). Para a ação "gerar_paragrafo", retorne string vazia "".',
+        '3. incisosSugeridos: cada texto de inciso deve começar com letra minúscula (salvo sigla/nome próprio) e NÃO terminar com ";" ou ".".',
+        '4. alineas dentro de incisosSugeridos: strings curtas iniciadas com minúscula, sem "a)" nem pontuações finais redundantes.',
+        '5. paragrafosSugeridos: frases completas iniciadas com letra maiúscula e terminadas em ".".',
+        '6. observacaoLegistica: explique em 1 ou 2 frases curtas a melhoria ou critério aplicado (ex.: Art. 11, I e II da LC nº 95/1998).',
+      ].join('\n');
+
+  const promptLines: string[] = [
+    `Espécie documental: ${payload.tipo}`,
+    payload.esfera ? `Órgão / Esfera: ${payload.esfera}` : '',
+    payload.ementa ? `Ementa / Objetivo da norma: ${payload.ementa}` : '',
+    payload.fundamentoLegal
+      ? `Fundamento / Referência: ${payload.fundamentoLegal}`
+      : '',
+    '',
+    `DISPOSITIVO EM EDIÇÃO (${payload.artigoAlvo.numeroLabel}):`,
+    payload.artigoAlvo.titulo ? `Título: ${payload.artigoAlvo.titulo}` : '',
+    payload.artigoAlvo.capitulo
+      ? `Capítulo / Divisão: ${payload.artigoAlvo.capitulo}`
+      : '',
+    payload.artigoAlvo.secao ? `Seção: ${payload.artigoAlvo.secao}` : '',
+    payload.artigoAlvo.subsecao
+      ? `Subseção: ${payload.artigoAlvo.subsecao}`
+      : '',
+    `Caput atual: ${payload.artigoAlvo.caput || '(vazio — redigir a partir do contexto)'}`,
+  ];
+
+  if (payload.artigoAlvo.incisos.length > 0) {
+    promptLines.push('Incisos/alíneas atuais:');
+    payload.artigoAlvo.incisos.forEach((inc, idx) => {
+      promptLines.push(`  ${idx + 1}. ${inc.texto}`);
+      inc.alineas.forEach((al, aIdx) => {
+        promptLines.push(`     - alínea ${aIdx + 1}: ${al}`);
+      });
+    });
+  }
+
+  if (payload.artigoAlvo.paragrafos.length > 0) {
+    promptLines.push('Parágrafos/subitens atuais:');
+    payload.artigoAlvo.paragrafos.forEach((par, idx) => {
+      promptLines.push(`  § ${idx + 1}: ${par}`);
+    });
+  }
+
+  if (payload.instrucaoUsuario) {
+    promptLines.push('');
+    promptLines.push(`INSTRUÇÃO ESPECÍFICA DO USUÁRIO: ${payload.instrucaoUsuario}`);
+  }
+
+  if (payload.artigosVizinhos.length > 0) {
+    promptLines.push('');
+    promptLines.push('CONTEXTO DE DISPOSITIVOS PRÓXIMOS NA MESMA NORMA:');
+    for (const viz of payload.artigosVizinhos) {
+      promptLines.push(
+        `- ${viz.numeroLabel}${viz.capitulo ? ` [${viz.capitulo}]` : ''}: ${viz.caput}`
+      );
+    }
+  }
+
+  const prompt = promptLines.filter(Boolean).join('\n').slice(0, 16000);
+
+  const responseSchema = {
+    type: Type.OBJECT,
+    properties: {
+      caputSugerido: {
+        type: Type.STRING,
+        description:
+          'Texto sugerido para o caput (sem prefixo "Art. Xº"), ou string vazia "" apenas na ação gerar_paragrafo.',
+      },
+      incisosSugeridos: {
+        type: Type.ARRAY,
+        description:
+          'Lista de incisos (ou alíneas principais no perfil técnico) vinculados ao caput, sem prefixos "I -" ou pontuação final.',
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            texto: {
+              type: Type.STRING,
+              description: 'Texto do inciso sem prefixo romano e sem ponto-e-vírgula final.',
+            },
+            alineas: {
+              type: Type.ARRAY,
+              description: 'Eventuais alíneas subordinadas ao inciso, sem prefixo "a)".',
+              items: { type: Type.STRING },
+            },
+          },
+          required: ['texto', 'alineas'],
+        },
+      },
+      paragrafosSugeridos: {
+        type: Type.ARRAY,
+        description:
+          'Lista de parágrafos (ou subitens no perfil técnico) complementares ao dispositivo, sem prefixo "§ 1º".',
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            texto: {
+              type: Type.STRING,
+              description: 'Texto completo do parágrafo terminado em ponto final.',
+            },
+          },
+          required: ['texto'],
+        },
+      },
+      observacaoLegistica: {
+        type: Type.STRING,
+        description:
+          'Resumo objetivo em 1 a 2 frases dos ajustes realizados conforme LC nº 95/1998, Decreto nº 12.002/2024 ou ABNT NBR 6024.',
+      },
+    },
+    required: [
+      'caputSugerido',
+      'incisosSugeridos',
+      'paragrafosSugeridos',
+      'observacaoLegistica',
+    ],
+  };
+
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const response = await ai.models.generateContent({
+        model: modelSpec.model,
+        contents: prompt,
+        config: {
+          systemInstruction,
+          responseMimeType: 'application/json',
+          responseSchema,
+          ...(modelSpec.thinkingLevel
+            ? {
+                thinkingConfig: {
+                  thinkingLevel: modelSpec.thinkingLevel,
+                },
+              }
+            : {}),
+        },
+      });
+
+      const rawText = response.text?.trim() || '';
+      if (!rawText) {
+        throw new Error('O modelo retornou uma resposta vazia.');
+      }
+
+      const parsed = JSON.parse(rawText) as {
+        caputSugerido?: string;
+        incisosSugeridos?: Array<{ texto?: string; alineas?: string[] }>;
+        paragrafosSugeridos?: Array<{ texto?: string }>;
+        observacaoLegistica?: string;
+      };
+
+      let caputSugerido = stripDevicePrefix(
+        cleanText(parsed.caputSugerido || '', 2600)
+      );
+      if (payload.acao === 'gerar_paragrafo') {
+        caputSugerido = '';
+      }
+
+      const incisosSugeridos =
+        payload.acao === 'gerar_paragrafo'
+          ? []
+          : (Array.isArray(parsed.incisosSugeridos)
+              ? parsed.incisosSugeridos
+              : []
+            )
+              .slice(0, 20)
+              .map((inc) => {
+                const texto = normalizeIncisoText(
+                  cleanText(inc?.texto || '', 700)
+                );
+                const alineas = (
+                  Array.isArray(inc?.alineas) ? inc.alineas : []
+                )
+                  .slice(0, 15)
+                  .map((al) =>
+                    normalizeIncisoText(
+                      cleanText(typeof al === 'string' ? al : '', 450)
+                    )
+                  )
+                  .filter(Boolean);
+                if (!texto && alineas.length === 0) return null;
+                return { texto, alineas };
+              })
+              .filter(
+                (v): v is { texto: string; alineas: string[] } => v !== null
+              );
+
+      const paragrafosSugeridos = (
+        Array.isArray(parsed.paragrafosSugeridos)
+          ? parsed.paragrafosSugeridos
+          : []
+      )
+        .slice(0, 10)
+        .map((p) => {
+          const rawPar = stripDevicePrefix(
+            cleanText(typeof p === 'string' ? p : p?.texto || '', 1200)
+          );
+          if (!rawPar) return null;
+          return { texto: normalizeSentence(rawPar) };
+        })
+        .filter((v): v is { texto: string } => v !== null);
+
+      if (
+        !caputSugerido &&
+        incisosSugeridos.length === 0 &&
+        paragrafosSugeridos.length === 0
+      ) {
+        throw new Error(
+          'Não foi possível extrair uma sugestão válida para este dispositivo.'
+        );
+      }
+
+      if (caputSugerido) {
+        if (incisosSugeridos.length > 0) {
+          caputSugerido = caputSugerido.replace(/[.;:]+\s*$/, '') + ':';
+        } else {
+          caputSugerido = normalizeSentence(caputSugerido);
+        }
+      }
+
+      const observacaoLegistica =
+        cleanText(parsed.observacaoLegistica, 450) ||
+        (isTech
+          ? 'Redação ajustada para clareza operacional e padronização conforme a ABNT NBR 6024.'
+          : 'Dispositivo redigido com foco em clareza, ordem direta e precisão conforme a LC nº 95/1998.');
+
+      return {
+        acao: payload.acao,
+        caputSugerido,
+        incisosSugeridos,
+        paragrafosSugeridos,
+        observacaoLegistica,
         modeloUtilizado: modelSpec.label,
       };
     } catch (error) {
@@ -1087,6 +1731,91 @@ async function startServer(): Promise<void> {
       res.status(500).json({
         error:
           'Não foi possível concluir a auditoria com IA no momento. Tente novamente em alguns segundos.',
+      });
+    }
+  });
+
+  app.post('/api/artigo/assistir', async (req: Request, res: Response) => {
+    const authHeader = req.headers.authorization || '';
+    const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+    if (!bearerMatch?.[1]) {
+      res.status(401).json({
+        error: 'Autenticação necessária para utilizar o assistente de artigos com IA.',
+      });
+      return;
+    }
+
+    let verifiedUser: VerifiedUser;
+    try {
+      verifiedUser = await verifyFirebaseIdToken(bearerMatch[1].trim());
+    } catch (authError) {
+      const msg =
+        authError instanceof Error
+          ? authError.message
+          : 'Sessão inválida ou expirada.';
+      res.status(401).json({ error: msg });
+      return;
+    }
+
+    if (!checkRateLimit(verifiedUser.uid)) {
+      res.status(429).json({
+        error:
+          'Muitas solicitações em sequência. Aguarde alguns instantes antes de solicitar outra sugestão.',
+      });
+      return;
+    }
+
+    const validation = sanitizeArtigoAssistRequest(req.body);
+    if (!validation.ok) {
+      res.status(validation.status).json({ error: validation.message });
+      return;
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+      res.status(503).json({
+        error:
+          'O serviço de IA ainda não está configurado no servidor (variável GEMINI_API_KEY ausente).',
+      });
+      return;
+    }
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+      const result = await callGeminiArtigoAssistWithRetry(ai, validation.data);
+      res.json(result);
+    } catch (error) {
+      const errObj = error as { status?: number; message?: string } | null;
+      const status = errObj?.status;
+      const rawMessage = errObj?.message || '';
+      console.error('Erro no assistente de artigo com IA:', status ?? '', rawMessage);
+
+      if (status === 400 || status === 403 || /api key/i.test(rawMessage)) {
+        res.status(502).json({
+          error:
+            'Falha de autenticação com o serviço de IA. Verifique a configuração da chave GEMINI_API_KEY no servidor.',
+        });
+        return;
+      }
+
+      if (status === 429) {
+        res.status(429).json({
+          error:
+            'Limite temporário de requisições da IA atingido. Tente novamente em instantes.',
+        });
+        return;
+      }
+
+      res.status(500).json({
+        error:
+          'Não foi possível gerar a sugestão para este dispositivo no momento. Tente novamente em alguns segundos.',
       });
     }
   });

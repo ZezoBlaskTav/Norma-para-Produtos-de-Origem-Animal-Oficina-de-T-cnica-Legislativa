@@ -4,6 +4,7 @@ import {
   BookOpen,
   CheckCircle2,
   ClipboardList,
+  Compass,
   FileDiff,
   FilePlus2,
   Scale,
@@ -17,11 +18,12 @@ import {
   GUIA_ORIENTACAO_ETAPAS,
   GlossarioTermo,
 } from '../data/templates';
+import { TourDeBordoCard, TourTargetTab } from './TourDeBordoCard';
+
+const ONBOARDING_TOUR_STORAGE_KEY = 'norma_onboarding_tour_done_v1';
 
 interface GuiaOrientacaoViewProps {
-  onNavigate: (
-    tab: 'guia' | 'diagnostico' | 'editor' | 'ajuste' | 'auditor'
-  ) => void;
+  onNavigate: (tab: TourTargetTab) => void;
   onLoadModeloDecreto: () => void;
 }
 
@@ -37,6 +39,31 @@ export const GuiaOrientacaoView: React.FC<GuiaOrientacaoViewProps> = ({
     GUIA_ORIENTACAO_ETAPAS[0].numero
   );
   const [cenario, setCenario] = useState<CenarioAjuste>('pontual');
+
+  const [isFirstAccess, setIsFirstAccess] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(ONBOARDING_TOUR_STORAGE_KEY) !== '1';
+    } catch {
+      return true;
+    }
+  });
+  const [tourOpen, setTourOpen] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(ONBOARDING_TOUR_STORAGE_KEY) !== '1';
+    } catch {
+      return true;
+    }
+  });
+
+  const handleDismissTour = (_completed: boolean) => {
+    setTourOpen(false);
+    setIsFirstAccess(false);
+    try {
+      window.localStorage.setItem(ONBOARDING_TOUR_STORAGE_KEY, '1');
+    } catch {
+      // Ignore storage failures in restricted contexts
+    }
+  };
 
   // Glossário state
   const [buscaTermo, setBuscaTermo] = useState('');
@@ -85,6 +112,17 @@ export const GuiaOrientacaoView: React.FC<GuiaOrientacaoViewProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Tour de Bordo Interativo (exibido automaticamente no primeiro acesso) */}
+      {tourOpen && (
+        <TourDeBordoCard
+          isOpen={tourOpen}
+          isFirstAccess={isFirstAccess}
+          onDismiss={handleDismissTour}
+          onNavigate={onNavigate}
+          onLoadModeloDecreto={onLoadModeloDecreto}
+        />
+      )}
+
       {/* Introdução e Ações Rápidas */}
       <section className="bg-white border border-slate-200 rounded-lg p-6 lg:p-8 space-y-6">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -176,6 +214,15 @@ export const GuiaOrientacaoView: React.FC<GuiaOrientacaoViewProps> = ({
               Análise de Impacto (AIR)
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setTourOpen((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap shrink-0"
+          >
+            <Compass className="w-3.5 h-3.5" />
+            <span>{tourOpen ? 'Ocultar Tour de Bordo' : 'Tour de Bordo'}</span>
+          </button>
         </div>
       </section>
 

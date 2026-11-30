@@ -21,6 +21,7 @@ import {
 import { AlteracaoMetadata, NormaDocument } from '../types/norma';
 import {
   DEFAULT_DIAGNOSTICO_ANSWERS,
+  DiagnosticoAnexos,
   DiagnosticoAnswers,
   DiagnosticoComplexidade,
   DiagnosticoEsfera,
@@ -48,7 +49,7 @@ const STEPS_META: Array<{ index: StepIndex; codigo: string; titulo: string }> = 
   { index: 0, codigo: '01', titulo: 'Objetivo' },
   { index: 1, codigo: '02', titulo: 'Natureza do ato' },
   { index: 2, codigo: '03', titulo: 'Espécie e contexto' },
-  { index: 3, codigo: '04', titulo: 'Vigência e estrutura' },
+  { index: 3, codigo: '04', titulo: 'Vigência, estrutura e anexos' },
 ];
 
 const OBJETIVO_OPTIONS: Array<{
@@ -235,6 +236,30 @@ const COMPLEXIDADE_OPTIONS: Array<{
   },
 ];
 
+const ANEXOS_OPTIONS: Array<{
+  id: DiagnosticoAnexos;
+  titulo: string;
+  detalhe: string;
+}> = [
+  {
+    id: 'nao',
+    titulo: 'Não possui anexos',
+    detalhe: 'Todo o conteúdo esgota-se nos artigos e parágrafos do texto principal.',
+  },
+  {
+    id: 'anexo_unico',
+    titulo: 'Sim, Anexo Único',
+    detalhe:
+      'Acompanha 1 anexo (tabela, formulário, quadro ou modelo gráfico) identificado como ANEXO ÚNICO.',
+  },
+  {
+    id: 'multiplos_anexos',
+    titulo: 'Sim, múltiplos anexos (I, II...)',
+    detalhe:
+      'Possui 2 ou mais anexos numerados em algarismos romanos (ANEXO I, ANEXO II...).',
+  },
+];
+
 export const QuestionarioNecessidadeView: React.FC<
   QuestionarioNecessidadeViewProps
 > = ({
@@ -302,11 +327,19 @@ export const QuestionarioNecessidadeView: React.FC<
   };
 
   const handleCopySummary = async () => {
+    const anexoResumo =
+      answers.anexos === 'anexo_unico'
+        ? `Anexo Único${answers.anexosDescricao.trim() ? ` (${answers.anexosDescricao.trim()})` : ''}`
+        : answers.anexos === 'multiplos_anexos'
+          ? `Múltiplos anexos (I, II...)${answers.anexosDescricao.trim() ? ` (${answers.anexosDescricao.trim()})` : ''}`
+          : 'Não possui anexos';
+
     const linhas = [
       `DIAGNÓSTICO DE NECESSIDADE NORMATIVA`,
       `Espécie recomendada: ${result.tipoRecomendado}`,
       `Módulo indicado: ${result.moduloTitulo}`,
       `Enquadramento: ${result.enquadramentoLegal}`,
+      `Anexos: ${anexoResumo}`,
       answers.objetoResumo.trim()
         ? `Objeto informado: ${answers.objetoResumo.trim()}`
         : '',
@@ -705,11 +738,11 @@ export const QuestionarioNecessidadeView: React.FC<
                   PERGUNTA 4 DE 4
                 </span>
                 <h2 className="text-lg font-semibold text-slate-900">
-                  Vigência, revogação e nível de estruturação
+                  Vigência, revogação, estrutura e anexos
                 </h2>
                 <p className="text-sm text-slate-600">
-                  Defina como a norma entra em vigor, se revoga atos anteriores e qual a divisão
-                  inicial dos dispositivos.
+                  Defina como a norma entra em vigor, se revoga atos anteriores, a divisão
+                  inicial dos dispositivos e se haverá anexos vinculados.
                 </p>
               </div>
 
@@ -828,6 +861,74 @@ export const QuestionarioNecessidadeView: React.FC<
                   </div>
                 </div>
               )}
+
+              <div className="space-y-3 pt-3 border-t border-slate-100">
+                <label className="block text-xs font-semibold text-slate-700">
+                  O decreto ou norma possui anexos (tabelas, formulários, mapas ou modelos)?
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {ANEXOS_OPTIONS.map((opt) => {
+                    const selected = answers.anexos === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          setAnswers((prev) => ({
+                            ...prev,
+                            anexos: opt.id,
+                          }))
+                        }
+                        className={`p-3 rounded-md border text-left transition-colors ${
+                          selected
+                            ? 'border-slate-900 bg-slate-50'
+                            : 'border-slate-200 bg-white hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-slate-900">
+                            {opt.titulo}
+                          </span>
+                          {selected && (
+                            <Check className="w-3.5 h-3.5 text-slate-900 shrink-0" />
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
+                          {opt.detalhe}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {answers.anexos !== 'nao' && (
+                  <div className="space-y-1 pt-1">
+                    <label
+                      htmlFor="diag-anexos-desc"
+                      className="block text-xs font-medium text-slate-700"
+                    >
+                      Conteúdo resumido dos anexos (opcional)
+                    </label>
+                    <input
+                      id="diag-anexos-desc"
+                      type="text"
+                      value={answers.anexosDescricao}
+                      onChange={(e) =>
+                        setAnswers((prev) => ({
+                          ...prev,
+                          anexosDescricao: e.target.value,
+                        }))
+                      }
+                      placeholder={
+                        answers.anexos === 'anexo_unico'
+                          ? 'Ex.: Tabela de valores de referência e modelo de requerimento'
+                          : 'Ex.: Anexo I (Tabela de taxas) e Anexo II (Formulário de vistoria)'
+                      }
+                      className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:border-slate-900"
+                    />
+                  </div>
+                )}
+              </div>
             </div>
           )}
 

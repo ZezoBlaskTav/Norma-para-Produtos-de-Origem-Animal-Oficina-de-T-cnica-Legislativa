@@ -62,6 +62,11 @@ export type DiagnosticoComplexidade =
   | 'capitulos'
   | 'titulos_capitulos';
 
+export type DiagnosticoAnexos =
+  | 'nao'
+  | 'anexo_unico'
+  | 'multiplos_anexos';
+
 export interface DiagnosticoAnswers {
   objetivo: DiagnosticoObjetivo;
   natureza: DiagnosticoNatureza;
@@ -73,6 +78,8 @@ export interface DiagnosticoAnswers {
   vigencia: DiagnosticoVigencia;
   revogacao: DiagnosticoRevogacao;
   complexidade: DiagnosticoComplexidade;
+  anexos: DiagnosticoAnexos;
+  anexosDescricao: string;
 }
 
 export interface DiagnosticoChecklistItem {
@@ -110,6 +117,8 @@ export const DEFAULT_DIAGNOSTICO_ANSWERS: DiagnosticoAnswers = {
   vigencia: 'imediata',
   revogacao: 'nenhuma',
   complexidade: 'capitulos',
+  anexos: 'nao',
+  anexosDescricao: '',
 };
 
 export interface SubtipoOption {
@@ -378,9 +387,59 @@ export function evaluateNecessidadeDiagnostico(
     }));
 
   const isTecnico = isTechnicalOperationalProfile(tipoRecomendado);
+  const anexosTipo: DiagnosticoAnexos = answers.anexos || 'nao';
+  const possuiAnexos = anexosTipo !== 'nao';
+  const descAnexo = (answers.anexosDescricao || '').trim();
 
   // Caso 1: Auditoria de minuta já redigida
   if (answers.objetivo === 'auditar_minuta') {
+    const checklistAudit: DiagnosticoChecklistItem[] = [
+      {
+        id: 'chk-audit-texto',
+        titulo: 'Texto completo da minuta disponível',
+        detalhe:
+          'Tenha epígrafe, ementa, preâmbulo, articulado e cláusulas finais prontos para colar ou importar no Auditor.',
+        obrigatorio: true,
+      },
+      {
+        id: 'chk-audit-especie',
+        titulo: `Conferência da espécie (${tipoRecomendado})`,
+        detalhe:
+          'Verifique se o preâmbulo e a ordem de execução correspondem à autoridade competente e à espécie escolhida.',
+        obrigatorio: true,
+      },
+      {
+        id: 'chk-audit-revogacao',
+        titulo: 'Eliminação de revogação genérica',
+        detalhe:
+          'Confirme que não há cláusula "revogam-se as disposições em contrário", vedada pelo art. 9º da LC nº 95/98.',
+        obrigatorio: true,
+      },
+    ];
+
+    const alertasAudit: string[] = [
+      'Você pode colar o texto livre na aba "Texto Avulso" do Auditor ou auditar diretamente a minuta aberta no Editor Estruturado.',
+      'Se o Auditor apontar muitos ajustes de redação, importe ou estruture o documento no Editor Estruturado para renumeração automática.',
+    ];
+
+    if (possuiAnexos) {
+      checklistAudit.push({
+        id: 'chk-audit-anexos',
+        titulo:
+          anexosTipo === 'anexo_unico'
+            ? 'Vinculação expressa do Anexo Único no articulado'
+            : 'Vinculação e numeração romana dos Anexos (I, II...)',
+        detalhe:
+          anexosTipo === 'anexo_unico'
+            ? 'Confira se há artigo integrando expressamente o "Anexo Único" ao texto e se o título do anexo resume seu objeto.'
+            : 'Confira se todos os anexos são citados no articulado e numerados em algarismos romanos sequenciais (ANEXO I, ANEXO II...) após a assinatura.',
+        obrigatorio: true,
+      });
+      alertasAudit.push(
+        'Anexos sem remissão expressa no articulado (ex.: "Integra este Decreto o Anexo Único...") violam a clareza e a articulação exigidas pela LC nº 95/1998 e pelo Decreto nº 12.002/2024.'
+      );
+    }
+
     return {
       moduloDestino: 'auditor',
       moduloTitulo: 'Auditor LC 95/98',
@@ -390,36 +449,11 @@ export function evaluateNecessidadeDiagnostico(
       tiposAlternativos: alternativas,
       enquadramentoLegal:
         'Art. 3º a 11 da LC nº 95/1998 e Decreto nº 12.002/2024',
-      resumoDiagnostico: `Para revisar uma minuta existente de ${tipoRecomendado}, utilize o Auditor LC 95/98 para apontar inconsistências formais, numeração de artigos, uso de "Art. 1º" a "Art. 9º" e cláusula de revogação.`,
+      resumoDiagnostico: `Para revisar uma minuta existente de ${tipoRecomendado}, utilize o Auditor LC 95/98 para apontar inconsistências formais, numeração de artigos, uso de "Art. 1º" a "Art. 9º" e cláusula de revogação.${possuiAnexos ? ` Verifique também a remissão expressa ${anexosTipo === 'anexo_unico' ? 'ao Anexo Único' : 'aos Anexos I, II...'} no corpo do texto.` : ''}`,
       justificativaTecnica:
         'Quando o texto já foi elaborado em rascunho ou editor externo, a auditoria automática identifica falhas de técnica legislativa, ortografia e clareza antes da publicação ou protocolo.',
-      checklistRequisitos: [
-        {
-          id: 'chk-audit-texto',
-          titulo: 'Texto completo da minuta disponível',
-          detalhe:
-            'Tenha epígrafe, ementa, preâmbulo, articulado e cláusulas finais prontos para colar ou importar no Auditor.',
-          obrigatorio: true,
-        },
-        {
-          id: 'chk-audit-especie',
-          titulo: `Conferência da espécie (${tipoRecomendado})`,
-          detalhe:
-            'Verifique se o preâmbulo e a ordem de execução correspondem à autoridade competente e à espécie escolhida.',
-          obrigatorio: true,
-        },
-        {
-          id: 'chk-audit-revogacao',
-          titulo: 'Eliminação de revogação genérica',
-          detalhe:
-            'Confirme que não há cláusula "revogam-se as disposições em contrário", vedada pelo art. 9º da LC nº 95/98.',
-          obrigatorio: true,
-        },
-      ],
-      alertasLegistica: [
-        'Você pode colar o texto livre na aba "Texto Avulso" do Auditor ou auditar diretamente a minuta aberta no Editor Estruturado.',
-        'Se o Auditor apontar muitos ajustes de redação, importe ou estruture o documento no Editor Estruturado para renumeração automática.',
-      ],
+      checklistRequisitos: checklistAudit,
+      alertasLegistica: alertasAudit,
       templateIdSugerido,
     };
   }
@@ -428,6 +462,47 @@ export function evaluateNecessidadeDiagnostico(
   if (answers.objetivo === 'alterar_parcial') {
     const normaRef =
       answers.normaReferencia.trim() || 'norma vigente selecionada';
+    const checklistAjuste: DiagnosticoChecklistItem[] = [
+      {
+        id: 'chk-nr-alvo',
+        titulo: 'Identificação exata da norma alterada',
+        detalhe:
+          'Informe número, data e resumo da ementa da norma vigente que sofrerá alteração ou acréscimo.',
+        obrigatorio: true,
+      },
+      {
+        id: 'chk-nr-hierarquia',
+        titulo: 'Mesma hierarquia normativa',
+        detalhe: `Ato alterador (${tipoRecomendado}) deve possuir hierarquia igual ou superior à norma modificada.`,
+        obrigatorio: true,
+      },
+      {
+        id: 'chk-nr-pontilhado',
+        titulo: 'Linhas pontilhadas e sigla "(NR)"',
+        detalhe:
+          'Dispositivos mantidos devem ser suprimidos com "......" e o dispositivo alterado recebe "(NR)" após o fechamento das aspas.',
+        obrigatorio: true,
+      },
+    ];
+
+    const alertasAjuste: string[] = [
+      'É vedado renumerar artigos existentes ao inserir novos dispositivos: utilize letras maiúsculas após o número (ex.: Art. 4º-A).',
+      'Dispositivos revogados em alteração parcial devem constar expressamente na cláusula de revogação ao final do ato alterador.',
+    ];
+
+    if (possuiAnexos) {
+      checklistAjuste.push({
+        id: 'chk-nr-anexos',
+        titulo: 'Atualização ou acréscimo de anexos da norma alterada',
+        detalhe:
+          'Indique no artigo alterador se o anexo da norma-mãe é substituído integralmente ("passa a vigorar na forma do Anexo...") ou apenas acrescido de novos quadros.',
+        obrigatorio: true,
+      });
+      alertasAjuste.push(
+        'Quando a modificação atingir tabelas, formulários ou modelos anexos, reproduza o anexo atualizado ao final do ato alterador ou identifique exatamente os itens alterados.'
+      );
+    }
+
     return {
       moduloDestino: 'ajuste',
       moduloTitulo: 'Ajuste e Redação (NR)',
@@ -437,35 +512,11 @@ export function evaluateNecessidadeDiagnostico(
       tiposAlternativos: alternativas,
       enquadramentoLegal:
         'Art. 12, III, da LC nº 95/1998 e Art. 14 a 17 do Decreto nº 12.002/2024',
-      resumoDiagnostico: `Como a alteração atinge menos da metade dos dispositivos de ${normaRef}, o procedimento obrigatório é editar apenas os dispositivos modificados com sigla "(NR)" no módulo Ajuste e Redação (NR).`,
+      resumoDiagnostico: `Como a alteração atinge menos da metade dos dispositivos de ${normaRef}, o procedimento obrigatório é editar apenas os dispositivos modificados com sigla "(NR)" no módulo Ajuste e Redação (NR).${possuiAnexos ? ` Se a mudança envolver ${anexosTipo === 'anexo_unico' ? 'o Anexo Único' : 'os Anexos'}, registre a substituição ou acréscimo no dispositivo alterador.` : ''}`,
       justificativaTecnica:
         'Pela LC nº 95/1998 (art. 12, III), alterações parciais devem manter o texto original intacto nos dispositivos não modificados, usando aspas, linhas pontilhadas para omissões e a indicação "(NR)" ao final do artigo alterado.',
-      checklistRequisitos: [
-        {
-          id: 'chk-nr-alvo',
-          titulo: 'Identificação exata da norma alterada',
-          detalhe:
-            'Informe número, data e resumo da ementa da norma vigente que sofrerá alteração ou acréscimo.',
-          obrigatorio: true,
-        },
-        {
-          id: 'chk-nr-hierarquia',
-          titulo: 'Mesma hierarquia normativa',
-          detalhe: `Ato alterador (${tipoRecomendado}) deve possuir hierarquia igual ou superior à norma modificada.`,
-          obrigatorio: true,
-        },
-        {
-          id: 'chk-nr-pontilhado',
-          titulo: 'Linhas pontilhadas e sigla "(NR)"',
-          detalhe:
-            'Dispositivos mantidos devem ser suprimidos com "......" e o dispositivo alterado recebe "(NR)" após o fechamento das aspas.',
-          obrigatorio: true,
-        },
-      ],
-      alertasLegistica: [
-        'É vedado renumerar artigos existentes ao inserir novos dispositivos: utilize letras maiúsculas após o número (ex.: Art. 4º-A).',
-        'Dispositivos revogados em alteração parcial devem constar expressamente na cláusula de revogação ao final do ato alterador.',
-      ],
+      checklistRequisitos: checklistAjuste,
+      alertasLegistica: alertasAjuste,
       templateIdSugerido,
     };
   }
@@ -565,6 +616,23 @@ export function evaluateNecessidadeDiagnostico(
     });
   }
 
+  if (possuiAnexos) {
+    checklistRequisitos.push({
+      id: 'chk-anexos',
+      titulo: isTecnico
+        ? 'Vinculação de formulários, diagramas ou modelos anexos'
+        : anexosTipo === 'anexo_unico'
+          ? 'Artigo integrador e identificação como ANEXO ÚNICO'
+          : 'Artigo integrador e numeração romana (ANEXO I, ANEXO II...)',
+      detalhe: isTecnico
+        ? 'Cite os formulários ou planilhas no corpo da rotina e adicione fluxogramas, selos ou carimbos na Seção 4 ("Imagens, Carimbos e Anexos Gráficos") do Editor.'
+        : anexosTipo === 'anexo_unico'
+          ? 'Preveja artigo expresso ("Integra este ato o Anexo Único...") e identifique o anexo após as assinaturas como "ANEXO ÚNICO" com título explicativo.'
+          : 'Mencione expressamente cada anexo no articulado e numere-os em algarismos romanos ("ANEXO I", "ANEXO II"...) na ordem de citação.',
+      obrigatorio: true,
+    });
+  }
+
   const alertasLegistica: string[] = [];
   if (isSubstituicao) {
     alertasLegistica.push(
@@ -580,6 +648,13 @@ export function evaluateNecessidadeDiagnostico(
       'Perfil técnico-operacional (ABNT NBR 6024): a prévia e a exportação PDF/DOCX aplicam quadro de controle técnico e numeração progressiva (1., 1.1).'
     );
   }
+  if (possuiAnexos) {
+    alertasLegistica.push(
+      isTecnico
+        ? 'Você poderá carregar imagens de carimbos, etiquetas, fluxogramas ou formulários na Seção 4 ("Imagens, Carimbos e Anexos Gráficos") do Editor Estruturado.'
+        : 'Pelo Decreto nº 12.002/2024, anexos (tabelas, formulários, selos ou organogramas) devem ter remissão expressa em artigo do texto; arquivos gráficos podem ser inseridos na Seção 4 do Editor Estruturado.'
+    );
+  }
   if (
     tipoRecomendado === 'Decreto' &&
     answers.natureza === 'legislacao_direitos'
@@ -589,9 +664,15 @@ export function evaluateNecessidadeDiagnostico(
     );
   }
 
+  const sufixoAnexo = possuiAnexos
+    ? ` A minuta já incluirá dispositivo integrando ${
+        anexosTipo === 'anexo_unico' ? 'o Anexo Único' : 'os Anexos I e II'
+      }${descAnexo ? ` (${descAnexo})` : ''}.`
+    : '';
+
   const prefixoAcao = isSubstituicao
-    ? `Como a revisão é ampla (>50%), o ideal é elaborar um texto consolidado integral de ${tipoRecomendado} no Editor Estruturado e revogar expressamente a norma anterior.`
-    : `A espécie mais adequada para a sua necessidade é ${tipoRecomendado}, estruturada diretamente no Editor Estruturado.`;
+    ? `Como a revisão é ampla (>50%), o ideal é elaborar um texto consolidado integral de ${tipoRecomendado} no Editor Estruturado e revogar expressamente a norma anterior.${sufixoAnexo}`
+    : `A espécie mais adequada para a sua necessidade é ${tipoRecomendado}, estruturada diretamente no Editor Estruturado.${sufixoAnexo}`;
 
   return {
     moduloDestino: 'editor',
@@ -650,6 +731,10 @@ export function buildNormaDraftFromDiagnostico(
 
   const uniqueSuffix = Date.now().toString(36);
 
+  const anexosTipo: DiagnosticoAnexos = answers.anexos || 'nao';
+  const possuiAnexos = anexosTipo !== 'nao';
+  const descAnexo = (answers.anexosDescricao || '').trim();
+
   const buildStarterArtigos = (): ArtigoItem[] => {
     const usaTitulos = answers.complexidade === 'titulos_capitulos';
     const usaCapitulos =
@@ -657,7 +742,7 @@ export function buildNormaDraftFromDiagnostico(
       answers.complexidade === 'titulos_capitulos';
 
     if (isTecnico) {
-      return [
+      const secoesTecnicas: ArtigoItem[] = [
         {
           id: `art-diag-1-${uniqueSuffix}`,
           titulo: usaTitulos ? 'DISPOSIÇÕES TÉCNICAS GERAIS' : undefined,
@@ -713,6 +798,27 @@ export function buildNormaDraftFromDiagnostico(
           ],
         },
       ];
+
+      if (possuiAnexos) {
+        secoesTecnicas.push({
+          id: `art-diag-4-${uniqueSuffix}`,
+          capitulo: 'ANEXOS E REGISTROS VINCULADOS',
+          caput:
+            anexosTipo === 'anexo_unico'
+              ? `Integra este documento o Anexo Único${descAnexo ? `, referente a ${descAnexo}` : ', contendo o modelo de formulário, fluxograma ou quadro de referência aplicável'}.`
+              : `Integram este documento os Anexos I e II${descAnexo ? ` (${descAnexo})` : ''}, contendo os formulários, quadros ou fluxogramas de apoio operacional.`,
+          incisos: [],
+          paragrafos: [
+            {
+              id: `par-diag-4-1-${uniqueSuffix}`,
+              texto:
+                'Os elementos gráficos, carimbos, selos e diagramas devem ser anexados na Seção 4 ("Imagens, Carimbos e Anexos Gráficos") para composição da prévia e exportação oficial.',
+            },
+          ],
+        });
+      }
+
+      return secoesTecnicas;
     }
 
     const artigo1Caput = objetoLimpo
@@ -724,7 +830,7 @@ export function buildNormaDraftFromDiagnostico(
       : cloned.artigos[0]?.caput ||
         `${spec.vigenciaPronomePrefix} disciplina o objeto especificado na ementa.`;
 
-    return [
+    const artigosNormativos: ArtigoItem[] = [
       {
         id: `art-diag-1-${uniqueSuffix}`,
         titulo: usaTitulos ? 'TÍTULO I - DAS DISPOSIÇÕES PRELIMINARES' : undefined,
@@ -762,6 +868,40 @@ export function buildNormaDraftFromDiagnostico(
         paragrafos: [],
       },
     ];
+
+    if (possuiAnexos) {
+      artigosNormativos.push({
+        id: `art-diag-3-${uniqueSuffix}`,
+        titulo: usaTitulos
+          ? 'TÍTULO III - DOS ANEXOS E DISPOSIÇÕES FINAIS'
+          : undefined,
+        capitulo: usaCapitulos ? 'CAPÍTULO III - DOS ANEXOS' : undefined,
+        caput:
+          anexosTipo === 'anexo_unico'
+            ? `Integra ${spec.feminino ? 'esta' : 'este'} ${tipo} o Anexo Único${descAnexo ? `, que dispõe sobre ${descAnexo}` : ', contendo os quadros, modelos ou especificações aplicáveis'}.`
+            : `Integram ${spec.feminino ? 'esta' : 'este'} ${tipo} os seguintes anexos${descAnexo ? ` (${descAnexo})` : ''}:`,
+        incisos:
+          anexosTipo === 'multiplos_anexos'
+            ? [
+                {
+                  id: `inc-diag-3-1-${uniqueSuffix}`,
+                  texto:
+                    'Anexo I - [indicar título resumido do primeiro anexo, tabela ou modelo]',
+                  alineas: [],
+                },
+                {
+                  id: `inc-diag-3-2-${uniqueSuffix}`,
+                  texto:
+                    'Anexo II - [indicar título resumido do segundo anexo, formulário ou quadro]',
+                  alineas: [],
+                },
+              ]
+            : [],
+        paragrafos: [],
+      });
+    }
+
+    return artigosNormativos;
   };
 
   let ementaFinal = cloned.ementa;
@@ -826,7 +966,9 @@ export function buildNormaDraftFromDiagnostico(
     assinante: cloned.assinante || '[NOME DA AUTORIDADE SIGNATÁRIA]',
     cargoAssinante: esferaInfo.cargo,
     imagens: [],
-    observacoes: '',
+    observacoes: possuiAnexos
+      ? `Anexos previstos (${anexosTipo === 'anexo_unico' ? 'Anexo Único' : 'Anexos I, II...'})${descAnexo ? `: ${descAnexo}` : ''}. Utilize a Seção 4 ("Imagens, Carimbos e Anexos Gráficos") para anexar selos, fluxogramas, tabelas gráficas ou modelos que acompanham o documento.`
+      : '',
     updatedAt: new Date().toISOString(),
   };
 }

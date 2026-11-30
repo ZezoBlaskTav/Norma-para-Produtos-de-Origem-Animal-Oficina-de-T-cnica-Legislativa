@@ -628,9 +628,9 @@ export const MinhaContaView: React.FC<MinhaContaViewProps> = ({
               [
                 {
                   key: 'ementa' as const,
-                  title: '1. Geração de Ementas (Editor Estruturado)',
+                  title: '1. Ementa e Artigos (Editor Estruturado)',
                   subtitle:
-                    'Analisa os artigos da minuta para redigir a ementa conforme o art. 5º da LC nº 95/1998.',
+                    'Usado na sugestão de ementa (art. 5º da LC nº 95/98) e nas opções de IA de todos os artigos e itens.',
                   selectedId: aiModelEmenta,
                   onSelect: (id: SelectableAiModelPresetId) => {
                     setAiModelEmenta(id);

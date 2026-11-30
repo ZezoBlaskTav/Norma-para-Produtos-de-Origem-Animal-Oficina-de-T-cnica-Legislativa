@@ -1,4 +1,4 @@
-import { AuditSeverity, NormaTipo } from '../types/norma';
+import { AuditSeverity, Lc95RequirementId, NormaTipo } from '../types/norma';
 import {
   DEFAULT_AI_MODEL_AUDITORIA,
   SelectableAiModelPresetId,
@@ -19,13 +19,15 @@ export interface AiAuditResult {
   apontamentos: AiAuditFindingItem[];
   pontosPositivos: string[];
   modeloUtilizado: string;
+  requisitosAuditados?: Lc95RequirementId[];
 }
 
 export async function requestAiNormaAudit(
   texto: string,
   tipo?: NormaTipo,
   modelPreset: SelectableAiModelPresetId = DEFAULT_AI_MODEL_AUDITORIA,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  requisitosSelecionados?: Lc95RequirementId[]
 ): Promise<AiAuditResult> {
   const cleaned = texto.trim();
   if (cleaned.length < 10) {
@@ -54,6 +56,9 @@ export async function requestAiNormaAudit(
       texto: cleaned,
       ...(tipo ? { tipo } : {}),
       modelPreset,
+      ...(requisitosSelecionados && requisitosSelecionados.length > 0
+        ? { requisitosSelecionados }
+        : {}),
     }),
     signal,
   });
@@ -90,5 +95,8 @@ export async function requestAiNormaAudit(
       : [],
     modeloUtilizado:
       typeof data.modeloUtilizado === 'string' ? data.modeloUtilizado : '',
+    requisitosAuditados: Array.isArray(data.requisitosAuditados)
+      ? data.requisitosAuditados
+      : undefined,
   };
 }

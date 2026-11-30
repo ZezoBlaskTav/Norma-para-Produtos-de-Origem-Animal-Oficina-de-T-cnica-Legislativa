@@ -111,6 +111,15 @@ import {
   requestEmentaSuggestion,
 } from '../utils/ementaAssistant';
 import {
+  ArtigoApplyMode,
+  ArtigoAssistAction,
+  ArtigoAssistSuggestion,
+  artigoHasContent,
+  buildUpdatedArtigoFromAiSuggestion,
+  requestArtigoAssist,
+} from '../utils/artigoAssistant';
+import { ArtigoAiAssistantPanel } from './ArtigoAiAssistantPanel';
+import {
   DEFAULT_AI_MODEL_EMENTA,
   SelectableAiModelPresetId,
   getAiModelSpec,
@@ -413,17 +422,43 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
     useState<EmentaSuggestionResult | null>(null);
   const ementaAiAbortRef = useRef<AbortController | null>(null);
 
+  const [openAiArtigoId, setOpenAiArtigoId] = useState<string | null>(null);
+  const [artigoAiActionById, setArtigoAiActionById] = useState<
+    Record<string, ArtigoAssistAction>
+  >({});
+  const [artigoAiInstrucaoById, setArtigoAiInstrucaoById] = useState<
+    Record<string, string>
+  >({});
+  const [artigoAiLoadingId, setArtigoAiLoadingId] = useState<string | null>(
+    null
+  );
+  const [artigoAiErrorById, setArtigoAiErrorById] = useState<
+    Record<string, string | null>
+  >({});
+  const [artigoAiSuggestionById, setArtigoAiSuggestionById] = useState<
+    Record<string, ArtigoAssistSuggestion | null>
+  >({});
+  const artigoAiAbortRef = useRef<AbortController | null>(null);
+
   useEffect(() => {
     ementaAiAbortRef.current?.abort();
     ementaAiAbortRef.current = null;
     setEmentaAiLoading(false);
     setEmentaAiError(null);
     setEmentaAiSuggestion(null);
+
+    artigoAiAbortRef.current?.abort();
+    artigoAiAbortRef.current = null;
+    setOpenAiArtigoId(null);
+    setArtigoAiLoadingId(null);
+    setArtigoAiErrorById({});
+    setArtigoAiSuggestionById({});
   }, [doc.id]);
 
   useEffect(() => {
     return () => {
       ementaAiAbortRef.current?.abort();
+      artigoAiAbortRef.current?.abort();
     };
   }, []);
 
@@ -752,6 +787,78 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
     updateField('ementa', texto);
     setEmentaAiSuggestion(null);
     setEmentaAiError(null);
+  };
+
+  const handleToggleArtigoAiPanel = (art: ArtigoItem) => {
+    setOpenAiArtigoId((prev) => {
+      if (prev === art.id) return null;
+      setArtigoAiActionById((curr) => {
+        if (curr[art.id]) return curr;
+        return {
+          ...curr,
+          [art.id]: artigoHasContent(art)
+            ? 'aprimorar_tecnica'
+            : 'redigir_rascunho',
+        };
+      });
+      return art.id;
+    });
+  };
+
+  const handleRunArtigoAi = async (
+    art: ArtigoItem,
+    artIndex: number,
+    artLabel: string,
+    acao: ArtigoAssistAction
+  ) => {
+    artigoAiAbortRef.current?.abort();
+    const controller = new AbortController();
+    artigoAiAbortRef.current = controller;
+
+    setArtigoAiActionById((prev) => ({ ...prev, [art.id]: acao }));
+    setArtigoAiLoadingId(art.id);
+    setArtigoAiErrorById((prev) => ({ ...prev, [art.id]: null }));
+
+    try {
+      const suggestion = await requestArtigoAssist({
+        doc,
+        artigoIndex: artIndex,
+        artigoLabel: artLabel.replace(/\.$/, ''),
+        acao,
+        instrucaoUsuario: artigoAiInstrucaoById[art.id] || '',
+        modelPreset: aiModelEmenta,
+        signal: controller.signal,
+      });
+
+      if (!controller.signal.aborted) {
+        setArtigoAiSuggestionById((prev) => ({ ...prev, [art.id]: suggestion }));
+      }
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      const msg =
+        error instanceof Error
+          ? error.message
+          : 'Não foi possível gerar a sugestão para este dispositivo.';
+      setArtigoAiErrorById((prev) => ({ ...prev, [art.id]: msg }));
+    } finally {
+      if (!controller.signal.aborted) {
+        setArtigoAiLoadingId((curr) => (curr === art.id ? null : curr));
+      }
+    }
+  };
+
+  const handleApplyArtigoAiSuggestion = (
+    art: ArtigoItem,
+    mode: ArtigoApplyMode
+  ) => {
+    const suggestion = artigoAiSuggestionById[art.id];
+    if (!suggestion) return;
+    const patch = buildUpdatedArtigoFromAiSuggestion(art, suggestion, mode);
+    if (Object.keys(patch).length > 0) {
+      updateArtigo(art.id, patch);
+    }
+    setArtigoAiSuggestionById((prev) => ({ ...prev, [art.id]: null }));
+    setArtigoAiErrorById((prev) => ({ ...prev, [art.id]: null }));
   };
 
   const handleTipoChange = (tipo: NormaTipo) => {
@@ -3582,6 +3689,20 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                         </div>
 
                         <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleArtigoAiPanel(art)}
+                            aria-expanded={openAiArtigoId === art.id}
+                            title={`Opções de IA para ${artLabel.replace(/\.$/, '')}`}
+                            className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded border transition-colors whitespace-nowrap shrink-0 ${
+                              openAiArtigoId === art.id
+                                ? 'bg-slate-900 text-white border-slate-900'
+                                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                            }`}
+                          >
+                            <Sparkles className="w-3 h-3 shrink-0" />
+                            <span>Opções de IA</span>
+                          </button>
                           {doc.artigos.length > 1 &&
                             renderReorderStepper({
                               canUp: aIdx > 0,
@@ -3702,6 +3823,51 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                             );
                           })}
                         </div>
+                      )}
+
+                      {openAiArtigoId === art.id && (
+                        <ArtigoAiAssistantPanel
+                          artigo={art}
+                          artigoLabel={artLabel}
+                          isTech={isTech}
+                          aiModel={aiModelEmenta}
+                          onOpenAccountAiSettings={onOpenAccountAiSettings}
+                          instrucaoUsuario={artigoAiInstrucaoById[art.id] || ''}
+                          onChangeInstrucao={(val) =>
+                            setArtigoAiInstrucaoById((prev) => ({
+                              ...prev,
+                              [art.id]: val,
+                            }))
+                          }
+                          selectedAction={
+                            artigoAiActionById[art.id] ||
+                            (artigoHasContent(art)
+                              ? 'aprimorar_tecnica'
+                              : 'redigir_rascunho')
+                          }
+                          loading={artigoAiLoadingId === art.id}
+                          error={artigoAiErrorById[art.id] || null}
+                          suggestion={artigoAiSuggestionById[art.id] || null}
+                          onRunAction={(acao) =>
+                            void handleRunArtigoAi(art, aIdx, artLabel, acao)
+                          }
+                          onApplySuggestion={(mode) =>
+                            handleApplyArtigoAiSuggestion(art, mode)
+                          }
+                          onClearError={() =>
+                            setArtigoAiErrorById((prev) => ({
+                              ...prev,
+                              [art.id]: null,
+                            }))
+                          }
+                          onClearSuggestion={() =>
+                            setArtigoAiSuggestionById((prev) => ({
+                              ...prev,
+                              [art.id]: null,
+                            }))
+                          }
+                          onClose={() => setOpenAiArtigoId(null)}
+                        />
                       )}
 
                       <div data-review-field={`caput:${art.id}`} className="space-y-1.5">

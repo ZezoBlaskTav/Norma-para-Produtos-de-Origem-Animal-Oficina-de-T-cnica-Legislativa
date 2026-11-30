@@ -3,9 +3,12 @@ import {
   AlteracaoMetadata,
   AuditFinding,
   AuditSummary,
+  Lc95RequirementId,
   NormaDocument,
   NormaTipo,
 } from '../types/norma';
+import { resolveFindingRequirementId } from './lc95Requirements';
+import { auditCrossReferences } from './crossReferenceAudit';
 import {
   computeProgressiveStructure,
   formatNormaEpigrafe,
@@ -827,7 +830,8 @@ function auditTecnicoOperacionalText(
 
 export function auditNormaText(
   rawText: string,
-  docTipo?: NormaTipo
+  docTipo?: NormaTipo,
+  selectedRequirements?: Lc95RequirementId[]
 ): AuditSummary {
   const text = rawText.trim();
   const findings: AuditFinding[] = [];
@@ -856,7 +860,20 @@ export function auditNormaText(
           : null;
 
   if (detectedTechType) {
-    return auditTecnicoOperacionalText(text, detectedTechType);
+    const techSummary = auditTecnicoOperacionalText(text, detectedTechType);
+    if (selectedRequirements && selectedRequirements.length > 0) {
+      const allowed = new Set(selectedRequirements);
+      const filtered = techSummary.findings.filter((f) =>
+        allowed.has(resolveFindingRequirementId(f))
+      );
+      return {
+        ...techSummary,
+        findings: filtered,
+        erros: filtered.filter((f) => f.severidade === 'erro').length,
+        alertas: filtered.filter((f) => f.severidade === 'alerta').length,
+      };
+    }
+    return techSummary;
   }
 
   const words = text.split(/\s+/).filter(Boolean);
@@ -1155,25 +1172,41 @@ export function auditNormaText(
     }
   }
 
-  // 7. Revogação genérica proibida
+  // 7. Revogação genérica proibida e citação vaga
   if (/revogam-se\s+as\s+disposições\s+em\s+contrário/i.test(text)) {
     findings.push({
       id: 'revogacao-generica',
+      criterioId: 'revogacoes',
       severidade: 'erro',
       regra: 'Art. 9º da LC nº 95/1998',
       local: 'Cláusula de Revogação',
       descricao: 'Uso da cláusula genérica "Revogam-se as disposições em contrário", expressamente vedada pela legislação.',
       sugestao: 'Enumere de forma expressa e específica cada norma ou dispositivo revogado (ex.: "Fica revogado o Decreto nº 1.200, de 2021.").',
     });
+  } else if (
+    /revogam-se\s+(?:todas\s+as|quaisquer|os\s+atos|as\s+normas|as\s+leis|os\s+decretos)\s+(?:anteriores|incompatíveis|preexistentes|conexos)/i.test(
+      text
+    )
+  ) {
+    findings.push({
+      id: 'revogacao-vaga',
+      criterioId: 'revogacoes',
+      severidade: 'erro',
+      regra: 'Art. 9º da LC nº 95/1998',
+      local: 'Cláusula de Revogação',
+      descricao: 'Cláusula de revogação indeterminada sem indicar individualmente as normas ou dispositivos revogados.',
+      sugestao: 'Liste expressamente o tipo, número e data de cada ato ou dispositivo revogado.',
+    });
   } else if (/(fica\s+revogad|ficam\s+revogad)/i.test(text)) {
     conformes.push('Cláusula de revogação expressa sem fórmula genérica proibida.');
   }
 
-  // 8. Uso de (NR) em atos alteradores
+  // 8. Uso de (NR) e aspas em atos alteradores
   if (/passa\s+a\s+vigorar\s+com\s+as\s+seguintes\s+alterações/i.test(text)) {
     if (!/\(NR\)/.test(text)) {
       findings.push({
         id: 'falta-nr',
+        criterioId: 'alteracoes_nr',
         severidade: 'alerta',
         regra: 'Art. 12, III, "d", da LC nº 95/1998',
         local: 'Dispositivos alterados',
@@ -1182,6 +1215,18 @@ export function auditNormaText(
       });
     } else {
       conformes.push('Marcação "(NR)" aplicada nos dispositivos alterados.');
+    }
+
+    if (!/["“]/.test(text)) {
+      findings.push({
+        id: 'alteracao-aspas',
+        criterioId: 'alteracoes_nr',
+        severidade: 'alerta',
+        regra: 'Art. 12, III, da LC nº 95/1998',
+        local: 'Dispositivos alterados',
+        descricao: 'Alteração de norma vigente sem delimitação do texto transcrito entre aspas.',
+        sugestao: 'Delimite entre aspas os dispositivos modificados ou acrescidos e indique com linha pontilhada os trechos mantidos.',
+      });
     }
   }
 
@@ -1266,12 +1311,29 @@ export function auditNormaText(
     });
   }
 
+  // 12. Coerência de remissões e citações internas (Art. 11, II, "c", da LC nº 95/1998)
+  const crossAudit = auditCrossReferences(text);
+  if (crossAudit.findings.length > 0) {
+    findings.push(...crossAudit.findings);
+  } else if (crossAudit.totalCitacoes > 0) {
+    conformes.push(
+      `Remissões internas verificadas (${crossAudit.totalCitacoes} citação(ões) compatível(is) com os dispositivos citados).`
+    );
+  }
+
+  const finalFindings =
+    selectedRequirements && selectedRequirements.length > 0
+      ? findings.filter((f) =>
+          selectedRequirements.includes(resolveFindingRequirementId(f))
+        )
+      : findings;
+
   return {
-    findings,
+    findings: finalFindings,
     totalArtigos: artigoMatches.length,
     totalPalavras: words.length,
-    erros: findings.filter((f) => f.severidade === 'erro').length,
-    alertas: findings.filter((f) => f.severidade === 'alerta').length,
+    erros: finalFindings.filter((f) => f.severidade === 'erro').length,
+    alertas: finalFindings.filter((f) => f.severidade === 'alerta').length,
     conformes,
   };
 }
