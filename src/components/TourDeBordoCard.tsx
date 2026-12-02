@@ -98,10 +98,10 @@ const TOUR_STEPS: TourStepDef[] = [
     titulo: 'Sincronização em nuvem, histórico de versões e Google Drive',
     subtitulo: 'Proteção contínua em 3 camadas para suas minutas',
     descricao:
-      'Seu trabalho é salvo automaticamente no navegador enquanto você digita e sincronizado com o banco de dados em nuvem ao estar autenticado. Você também pode versionar revisões, escolher o modelo de IA e conectar seu Google Drive.',
+      'Seu trabalho é salvo automaticamente no navegador enquanto você digita e enviado para a nuvem sempre que você clicar em "Salvar minuta" ou "Sincronizar agora", evitando estourar a cota diária do banco. Você também pode versionar revisões e conectar seu Google Drive.',
     destaques: [
       'Camada local (IndexedDB): gravação instantânea e snapshots de recuperação mesmo offline.',
-      'Camada em nuvem (Firebase Firestore): acesso sincronizado às minutas salvas e controle de revisões em Minha Conta e Nuvem.',
+      'Camada em nuvem (Firebase Firestore): envio manual sob demanda ao salvar a minuta ou o ato alterador, com controle de revisões em Minha Conta e Nuvem.',
       'Google Drive opcional: envio de cópia organizada em pasta e registro em planilha de controle.',
     ],
   },
@@ -740,10 +740,11 @@ export const TourDeBordoCard: React.FC<TourDeBordoCardProps> = ({
                       Banco de Dados em Nuvem (Firebase Firestore)
                     </div>
                     <p className="text-xs text-slate-600 leading-relaxed">
-                      Ao entrar com sua conta em Minha Conta e Nuvem, suas
-                      minutas e revisões ficam vinculadas ao seu usuário com
-                      isolamento de acesso, permitindo continuar o trabalho de
-                      outro computador e escolher o modelo Gemini usado pela IA.
+                      Ao clicar em &ldquo;Salvar minuta&rdquo;, &ldquo;Salvar
+                      ato&rdquo; ou &ldquo;Salvar alterações na nuvem&rdquo;, suas
+                      minutas e revisões são gravadas na sua conta com controle
+                      de cota e acesso isolado para continuar de outro
+                      computador.
                     </p>
                   </>
                 )}

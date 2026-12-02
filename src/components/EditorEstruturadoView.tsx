@@ -179,6 +179,7 @@ interface EditorEstruturadoViewProps {
   localSnapshots: LocalRecoveryPoint[];
   cloudSyncStatus: 'idle' | 'saving' | 'synced' | 'error' | 'offline';
   cloudSyncError: string | null;
+  hasPendingCloudChanges?: boolean;
   onSaveNormaNow: () => Promise<void>;
   onSaveAsNewNorma: () => Promise<void>;
   onPrepareNewDraftSlot: () => Promise<void>;
@@ -341,6 +342,7 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
   localSnapshots,
   cloudSyncStatus,
   cloudSyncError,
+  hasPendingCloudChanges = false,
   onSaveNormaNow,
   onSaveAsNewNorma,
   onPrepareNewDraftSlot,
@@ -2333,6 +2335,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
               type="button"
               onClick={() => void handleExplicitSave()}
               disabled={savingNow}
+              title={
+                hasPendingCloudChanges
+                  ? 'Existem edições locais ainda não enviadas à nuvem. Clique para salvar no Firestore.'
+                  : 'Salvar minuta atual localmente e na nuvem'
+              }
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-md transition-colors whitespace-nowrap shrink-0"
             >
               {saveFeedback === 'saved' ? (
@@ -2350,6 +2357,14 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                       : 'Minuta salva'
                     : 'Salvar minuta'}
               </span>
+              {hasPendingCloudChanges &&
+                !savingNow &&
+                saveFeedback !== 'saved' && (
+                  <span
+                    className="w-2 h-2 rounded-full bg-amber-400 shrink-0"
+                    aria-hidden="true"
+                  />
+                )}
             </button>
 
             <button
@@ -2478,6 +2493,18 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 tabular-nums">
+            <span
+              className={
+                hasPendingCloudChanges
+                  ? 'font-medium text-amber-800'
+                  : 'text-emerald-700'
+              }
+            >
+              {hasPendingCloudChanges
+                ? 'Alterações locais não salvas na nuvem'
+                : 'Nuvem em dia'}
+            </span>
+            <span aria-hidden="true">·</span>
             <span>
               {audit.totalArtigos}{' '}
               {isTech
@@ -2604,7 +2631,7 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                 <strong>
                   {cloudSyncStatus === 'offline'
                     ? 'Salvamento local ativo (aguardando internet):'
-                    : 'Salvamento local ativo (sincronização automática pendente):'}
+                    : 'Salvamento local ativo (gravação na nuvem pendente):'}
                 </strong>{' '}
                 {cloudSyncError} Enquanto isso, você pode continuar editando,
                 exportar ou salvar uma cópia no Google Drive com pasta para
@@ -2767,7 +2794,7 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                   Leis, Decretos, Regimentos e Normas Salvos
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Troque de documento a qualquer momento ou recupere versões anteriores salvas automaticamente
+                  Troque de documento a qualquer momento; as edições ficam salvas localmente e são gravadas na nuvem quando você clica em Salvar minuta
                 </p>
               </div>
             </div>

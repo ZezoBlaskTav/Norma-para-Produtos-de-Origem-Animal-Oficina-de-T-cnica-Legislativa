@@ -6,6 +6,7 @@ import {
   Highlighter,
   Plus,
   Printer,
+  Save,
   ShieldCheck,
   SpellCheck,
   Trash2,
@@ -43,6 +44,10 @@ interface AjusteNormaViewProps {
   onChangeMeta: (next: AlteracaoMetadata) => void;
   onChangeAlteracoes: (next: AlteracaoDispositivo[]) => void;
   onAuditDraft: (plainText: string) => void;
+  hasPendingCloudChanges?: boolean;
+  cloudSyncStatus?: 'idle' | 'saving' | 'synced' | 'error' | 'offline';
+  cloudSyncError?: string | null;
+  onSaveAlteracaoNow?: () => Promise<void>;
 }
 
 const AJUSTE_IGNORED_KEY = 'norma_ajuste_ignored_review_signatures_v1';
@@ -84,11 +89,17 @@ export const AjusteNormaView: React.FC<AjusteNormaViewProps> = ({
   onChangeMeta,
   onChangeAlteracoes,
   onAuditDraft,
+  hasPendingCloudChanges = false,
+  cloudSyncStatus = 'synced',
+  cloudSyncError = null,
+  onSaveAlteracaoNow,
 }) => {
   const [subTab, setSubTab] = useState<'minuta' | 'comparativo' | 'revisor'>(
     'minuta'
   );
   const [copiedMinuta, setCopiedMinuta] = useState(false);
+  const [savingNow, setSavingNow] = useState(false);
+  const [saveFeedback, setSaveFeedback] = useState(false);
   const [highlightReview, setHighlightReview] = useState(true);
   const [showInlineHints, setShowInlineHints] = useState(true);
   const [ignoredSignatures, setIgnoredSignatures] = useState<Set<string>>(() =>
@@ -97,6 +108,18 @@ export const AjusteNormaView: React.FC<AjusteNormaViewProps> = ({
   const [selectedFindingId, setSelectedFindingId] = useState<string | null>(
     null
   );
+
+  const handleExplicitSave = async () => {
+    if (!onSaveAlteracaoNow || savingNow) return;
+    setSavingNow(true);
+    try {
+      await onSaveAlteracaoNow();
+      setSaveFeedback(true);
+      window.setTimeout(() => setSaveFeedback(false), 2400);
+    } finally {
+      setSavingNow(false);
+    }
+  };
 
   const { spellChecker, addToDictionary, nativeFieldProps } = useSpellcheck();
 
@@ -301,6 +324,18 @@ export const AjusteNormaView: React.FC<AjusteNormaViewProps> = ({
           </div>
         </div>
       </section>
+
+      {(cloudSyncStatus === 'error' || cloudSyncStatus === 'offline') &&
+        cloudSyncError && (
+          <div className="no-print p-3 bg-amber-50 border border-amber-200 rounded-md text-xs text-amber-950 leading-relaxed">
+            <strong>
+              {cloudSyncStatus === 'offline'
+                ? 'Salvamento local ativo (aguardando internet):'
+                : 'Salvamento local ativo (gravação na nuvem pendente):'}
+            </strong>{' '}
+            {cloudSyncError}
+          </div>
+        )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 xl:gap-6 items-start">
         {/* Coluna Esquerda: Configuração da Alteração */}
@@ -740,10 +775,45 @@ export const AjusteNormaView: React.FC<AjusteNormaViewProps> = ({
                 <Printer className="w-3.5 h-3.5" />
                 <span>Imprimir</span>
               </button>
+              {onSaveAlteracaoNow && (
+                <button
+                  type="button"
+                  onClick={() => void handleExplicitSave()}
+                  disabled={savingNow}
+                  title={
+                    hasPendingCloudChanges
+                      ? 'Existem alterações locais neste ato alterador ainda não enviadas à nuvem. Clique para salvar.'
+                      : 'Salvar ato alterador localmente e na nuvem'
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-md transition-colors whitespace-nowrap"
+                >
+                  {saveFeedback ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>
+                    {savingNow
+                      ? 'Salvando...'
+                      : saveFeedback
+                        ? cloudSyncStatus === 'error' ||
+                          cloudSyncStatus === 'offline'
+                          ? 'Salvo localmente'
+                          : 'Ato salvo'
+                        : 'Salvar ato'}
+                  </span>
+                  {hasPendingCloudChanges && !savingNow && !saveFeedback && (
+                    <span
+                      className="w-2 h-2 rounded-full bg-amber-400 shrink-0"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onAuditDraft(minutaAlteradora)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors whitespace-nowrap"
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
                 <span>Auditar</span>

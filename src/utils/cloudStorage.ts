@@ -29,7 +29,12 @@ import {
   SelectableAiModelPresetId,
   normalizeSelectableAiPreset,
 } from './aiModels';
-import { auth, db } from './googleAuth';
+import {
+  auth,
+  db,
+  getRecentFirestoreQuotaError,
+  subscribeFirestoreQuotaLog,
+} from './googleAuth';
 
 export const ADMIN_EMAIL = 'joseluisblaskowskitavares@gmail.com';
 
@@ -150,17 +155,44 @@ export function withFirestoreTimeout<T>(
   message = 'Tempo limite excedido ao aguardar resposta do Firestore (network timeout).'
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    let unsubscribeQuota: (() => void) | null = null;
+
+    const cleanup = () => {
+      globalThis.clearTimeout(timer);
+      if (unsubscribeQuota) {
+        unsubscribeQuota();
+        unsubscribeQuota = null;
+      }
+    };
+
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+
     const timer = globalThis.setTimeout(() => {
-      reject(new Error(message));
+      const recentQuota = getRecentFirestoreQuotaError();
+      fail(new Error(recentQuota || message));
     }, timeoutMs);
+
+    unsubscribeQuota = subscribeFirestoreQuotaLog((quotaMessage) => {
+      fail(new Error(quotaMessage));
+    });
 
     promise.then(
       (value) => {
-        globalThis.clearTimeout(timer);
+        if (settled) return;
+        settled = true;
+        cleanup();
         resolve(value);
       },
       (err) => {
-        globalThis.clearTimeout(timer);
+        if (settled) return;
+        settled = true;
+        cleanup();
         reject(err);
       }
     );
@@ -184,7 +216,7 @@ export function formatCloudSyncErrorMessage(
   fallback: string
 ): string {
   if (isFirestoreQuotaError(error)) {
-    return 'Cota diária gratuita de gravações na nuvem (Firestore) atingida hoje. Suas edições continuam sendo salvas localmente neste navegador e a nuvem será liberada automaticamente amanhã.';
+    return 'Cota diária gratuita de gravações na nuvem (Firestore) atingida hoje — a cota é reiniciada amanhã. Suas edições continuam sendo salvas automaticamente neste navegador (armazenamento local) e podem ser exportadas em PDF/DOCX ou salvas no Google Drive sem perdas.';
   }
   if (error instanceof Error) {
     try {

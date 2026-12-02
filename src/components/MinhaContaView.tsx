@@ -41,6 +41,8 @@ interface MinhaContaViewProps {
   activeCloudAltId: string;
   cloudSyncStatus: 'idle' | 'saving' | 'synced' | 'error' | 'offline';
   cloudSyncError: string | null;
+  cloudQuotaPaused?: boolean;
+  hasPendingCloudChanges?: boolean;
   onOpenAuthScreen: () => void;
   onSignOut: () => Promise<void>;
   onUpdateProfile: (data: {
@@ -84,6 +86,8 @@ export const MinhaContaView: React.FC<MinhaContaViewProps> = ({
   activeCloudAltId,
   cloudSyncStatus,
   cloudSyncError,
+  cloudQuotaPaused = false,
+  hasPendingCloudChanges = false,
   onOpenAuthScreen,
   onSignOut,
   onUpdateProfile,
@@ -251,23 +255,29 @@ export const MinhaContaView: React.FC<MinhaContaViewProps> = ({
             </h1>
             <span
               className={`inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded border ${
-                cloudSyncStatus === 'error'
-                  ? 'bg-red-50 text-red-800 border-red-200'
-                  : cloudSyncStatus === 'saving' ||
-                      cloudSyncStatus === 'offline'
-                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                cloudQuotaPaused ||
+                cloudSyncStatus === 'saving' ||
+                cloudSyncStatus === 'offline' ||
+                (hasPendingCloudChanges && cloudSyncStatus !== 'error')
+                  ? 'bg-amber-50 text-amber-900 border-amber-200'
+                  : cloudSyncStatus === 'error'
+                    ? 'bg-red-50 text-red-800 border-red-200'
                     : 'bg-emerald-50 text-emerald-800 border-emerald-200'
               }`}
             >
               <Cloud className="w-3 h-3" />
               <span>
                 {cloudSyncStatus === 'saving'
-                  ? 'Sincronizando na nuvem...'
+                  ? 'Salvando na nuvem...'
                   : cloudSyncStatus === 'offline'
                     ? 'Sem internet (salvo localmente)'
-                    : cloudSyncStatus === 'error'
-                      ? 'Falha na sincronização'
-                      : 'Salvamento automático na nuvem ativo'}
+                    : cloudQuotaPaused
+                      ? 'Cota diária da nuvem atingida (salvo local)'
+                      : cloudSyncStatus === 'error'
+                        ? 'Falha ao salvar na nuvem'
+                        : hasPendingCloudChanges
+                          ? 'Alterações locais não salvas na nuvem'
+                          : 'Salvamento manual na nuvem · Nuvem em dia'}
               </span>
             </span>
           </div>
@@ -283,10 +293,18 @@ export const MinhaContaView: React.FC<MinhaContaViewProps> = ({
             type="button"
             onClick={() => void onForceCloudSync()}
             disabled={cloudSyncStatus === 'saving'}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md whitespace-nowrap transition-colors ${
+              hasPendingCloudChanges
+                ? 'text-white bg-slate-900 hover:bg-slate-800'
+                : 'text-slate-700 bg-white border border-slate-300 hover:bg-slate-50'
+            }`}
           >
             <Save className="w-3.5 h-3.5" />
-            <span>Sincronizar agora</span>
+            <span>
+              {hasPendingCloudChanges
+                ? 'Salvar alterações na nuvem'
+                : 'Sincronizar agora'}
+            </span>
           </button>
           <button
             type="button"
@@ -300,9 +318,37 @@ export const MinhaContaView: React.FC<MinhaContaViewProps> = ({
       </section>
 
       {cloudSyncError && (
-        <div className="p-3.5 bg-red-50 border border-red-200 rounded-md flex items-center gap-2 text-xs text-red-800">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{cloudSyncError}</span>
+        <div
+          className={`p-3.5 rounded-md flex items-start gap-2.5 text-xs leading-relaxed border ${
+            cloudQuotaPaused || cloudSyncStatus === 'offline'
+              ? 'bg-amber-50 border-amber-200 text-amber-950'
+              : 'bg-red-50 border-red-200 text-red-800'
+          }`}
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <div className="space-y-1.5">
+            <div>{cloudSyncError}</div>
+            {cloudQuotaPaused && (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-amber-900">
+                <a
+                  href="https://console.firebase.google.com/project/gen-lang-client-0710544814/firestore/databases/ai-studio-normaoficinadetc-4bde6d76-5947-4caf-bf74-e0142dd82691/data?openUpgradeDialog=true"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline font-medium hover:text-amber-950"
+                >
+                  Abrir painel do banco Firestore
+                </a>
+                <a
+                  href="https://firebase.google.com/pricing#cloud-firestore"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline font-medium hover:text-amber-950"
+                >
+                  Limites diários (Spark · Enterprise Edition)
+                </a>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -316,8 +362,9 @@ export const MinhaContaView: React.FC<MinhaContaViewProps> = ({
                 Minhas Normas e Decretos na Nuvem
               </h2>
               <p className="text-xs text-slate-500">
-                Cada edição no Editor Estruturado é gravada automaticamente na
-                sua conta
+                Salvas no navegador em tempo real; enviadas à nuvem quando você
+                clicar em &ldquo;Salvar minuta&rdquo; ou &ldquo;Salvar alterações
+                na nuvem&rdquo; (economia de cota)
               </p>
             </div>
           </div>
@@ -406,8 +453,8 @@ export const MinhaContaView: React.FC<MinhaContaViewProps> = ({
                 Meus Atos Alteradores (NR) na Nuvem
               </h2>
               <p className="text-xs text-slate-500">
-                Alterações e acréscimos (art. 12 da LC nº 95/98) sincronizados
-                automaticamente
+                Alterações e acréscimos (art. 12 da LC nº 95/98) salvos
+                localmente ao editar e enviados à nuvem ao clicar em salvar
               </p>
             </div>
           </div>

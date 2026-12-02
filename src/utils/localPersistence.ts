@@ -242,13 +242,13 @@ export async function pushLocalRecoverySnapshot(
   };
 
   const merged = [nextPoint, ...existing].slice(0, MAX_LOCAL_SNAPSHOTS);
-  writeFallbackSnapshots(merged);
-
   const db = await openLocalDb();
   if (!db) {
+    writeFallbackSnapshots(merged.slice(0, 2));
     return merged;
   }
 
+  let persistedInIdb = false;
   await new Promise<void>((resolve) => {
     let settled = false;
     const finish = () => {
@@ -270,13 +270,26 @@ export async function pushLocalRecoverySnapshot(
       for (const item of merged) {
         store.put(item);
       }
-      tx.oncomplete = finish;
+      tx.oncomplete = () => {
+        persistedInIdb = true;
+        finish();
+      };
       tx.onerror = finish;
       tx.onabort = finish;
     } catch {
       finish();
     }
   });
+
+  if (persistedInIdb) {
+    try {
+      localStorage.removeItem(RECOVERY_FALLBACK_KEY);
+    } catch {
+      // Ignorar
+    }
+  } else {
+    writeFallbackSnapshots(merged.slice(0, 2));
+  }
 
   return merged;
 }
@@ -317,13 +330,28 @@ export function writeLocalNormaRevisions(
     })
     .slice(0, MAX_LOCAL_REVISIONS);
   if (typeof window !== 'undefined') {
+    const key = getRevisionsStorageKey(normaId);
+    let candidate = sorted;
+    while (candidate.length > 1) {
+      const json = JSON.stringify(candidate);
+      if (json.length <= 350_000) {
+        try {
+          window.localStorage.setItem(key, json);
+        } catch {
+          candidate = candidate.slice(0, Math.max(1, Math.floor(candidate.length / 2)));
+          continue;
+        }
+        return sorted;
+      }
+      candidate = candidate.slice(0, Math.max(1, candidate.length - 1));
+    }
     try {
-      window.localStorage.setItem(
-        getRevisionsStorageKey(normaId),
-        JSON.stringify(sorted)
-      );
+      const lastJson = JSON.stringify(candidate);
+      if (lastJson.length <= 600_000) {
+        window.localStorage.setItem(key, lastJson);
+      }
     } catch {
-      // Ignora cota excedida
+      // Ignora cota excedida sem bloquear documento principal
     }
   }
   return sorted;

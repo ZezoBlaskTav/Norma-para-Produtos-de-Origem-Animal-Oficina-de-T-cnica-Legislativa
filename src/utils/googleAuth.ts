@@ -1,4 +1,4 @@
-import { initializeApp, getApps, getApp } from 'firebase/app';
+import { initializeApp, getApps, getApp, onLog } from 'firebase/app';
 import {
   getAuth,
   signInWithPopup,
@@ -231,6 +231,57 @@ function initFirestoreClient() {
 }
 
 export const db = initFirestoreClient();
+
+type QuotaLogListener = (rawMessage: string) => void;
+const quotaLogListeners = new Set<QuotaLogListener>();
+let lastFirestoreQuotaHit: { at: number; message: string } | null = null;
+
+function isQuotaLogMessage(msg: string): boolean {
+  return (
+    msg.includes('resource-exhausted') ||
+    msg.includes('Quota limit exceeded') ||
+    msg.includes('Quota exceeded') ||
+    msg.includes('Free daily write units') ||
+    msg.includes('Free daily read units')
+  );
+}
+
+try {
+  onLog((log) => {
+    const text = [log.message, ...(log.args || []).map((a) => String(a ?? ''))]
+      .filter(Boolean)
+      .join(' ');
+    if (isQuotaLogMessage(text)) {
+      lastFirestoreQuotaHit = { at: Date.now(), message: text };
+      quotaLogListeners.forEach((listener) => {
+        try {
+          listener(text);
+        } catch {
+          // Ignorar erro em listener
+        }
+      });
+    }
+  });
+} catch {
+  // Ambiente sem suporte a onLog
+}
+
+export function subscribeFirestoreQuotaLog(
+  listener: QuotaLogListener
+): () => void {
+  quotaLogListeners.add(listener);
+  return () => {
+    quotaLogListeners.delete(listener);
+  };
+}
+
+export function getRecentFirestoreQuotaError(maxAgeMs = 15000): string | null {
+  if (!lastFirestoreQuotaHit) return null;
+  if (Date.now() - lastFirestoreQuotaHit.at <= maxAgeMs) {
+    return lastFirestoreQuotaHit.message;
+  }
+  return null;
+}
 
 async function testFirestoreConnection(): Promise<void> {
   try {

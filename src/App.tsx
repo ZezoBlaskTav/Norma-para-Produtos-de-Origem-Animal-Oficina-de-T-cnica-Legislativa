@@ -70,6 +70,7 @@ import {
   reloadCurrentUser,
   requestPasswordReset,
   resendVerificationEmail,
+  subscribeFirestoreQuotaLog,
 } from './utils/googleAuth';
 import {
   ADMIN_EMAIL,
@@ -126,7 +127,6 @@ import {
   updateLocalNormaRevisionNote,
 } from './utils/localPersistence';
 import { summarizeNormaChanges } from './utils/normaDiff';
-import { useFirestoreAutosave } from './hooks/useFirestoreAutosave';
 
 type ActiveTab =
   | 'guia'
@@ -140,6 +140,7 @@ type ActiveTab =
 
 const STORAGE_KEYS = {
   doc: 'norma_studio_doc_v1',
+  docSavedAt: 'norma_studio_doc_saved_at_v1',
   altMeta: 'norma_studio_alt_meta_v1',
   altItems: 'norma_studio_alt_items_v1',
   auditText: 'norma_studio_audit_text_v1',
@@ -270,6 +271,14 @@ export function App() {
   >('offline');
   const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
   const [cloudQuotaPaused, setCloudQuotaPaused] = useState(false);
+  const [syncedNormaMarker, setSyncedNormaMarker] = useState<{
+    id: string;
+    signature: string;
+  } | null>(null);
+  const [syncedAltMarker, setSyncedAltMarker] = useState<{
+    id: string;
+    signature: string;
+  } | null>(null);
   const [manualSaving, setManualSaving] = useState(false);
   const [sidebarSavedFeedback, setSidebarSavedFeedback] = useState(false);
   const [normaRevisions, setNormaRevisions] = useState<NormaRevision[]>([]);
@@ -369,7 +378,15 @@ export function App() {
 
   const normaSignature = useMemo(
     () =>
-      computeWorkspaceSignature(doc, DEFAULT_ALTERACAO_META, []),
+      computeWorkspaceSignature(
+        {
+          ...doc,
+          id: '',
+          observacoes: doc.observacoes ?? '',
+        },
+        DEFAULT_ALTERACAO_META,
+        []
+      ),
     [doc]
   );
 
@@ -381,6 +398,16 @@ export function App() {
         alteracoes
       ),
     [altMeta, alteracoes]
+  );
+
+  const defaultAltSignature = useMemo(
+    () =>
+      computeWorkspaceSignature(
+        NORMA_TEMPLATES[0],
+        DEFAULT_ALTERACAO_META,
+        DEFAULT_ALTERACOES
+      ),
+    []
   );
 
   const hasUnsyncedDriveChanges = Boolean(
@@ -418,14 +445,34 @@ export function App() {
     }
   }, [activeCloudNormaId, activeCloudAltId]);
 
-  // Recuperação automática do IndexedDB caso localStorage estivesse vazio
+  // Recuperação automática do IndexedDB caso localStorage estivesse vazio ou desatualizado
   useEffect(() => {
     let active = true;
     (async () => {
-      const hasLocalDoc = Boolean(localStorage.getItem(STORAGE_KEYS.doc));
-      if (!hasLocalDoc) {
-        const idbState = await loadWorkspaceFromIndexedDB();
-        if (active && idbState?.doc) {
+      const idbState = await loadWorkspaceFromIndexedDB();
+      if (active && idbState?.doc) {
+        let localSavedAt = '';
+        let hasLocalDoc = false;
+        try {
+          const rawDoc = localStorage.getItem(STORAGE_KEYS.doc);
+          hasLocalDoc = Boolean(rawDoc);
+          localSavedAt = localStorage.getItem(STORAGE_KEYS.docSavedAt) || '';
+          if (!localSavedAt && rawDoc) {
+            const parsed = JSON.parse(rawDoc) as { updatedAt?: string };
+            if (typeof parsed?.updatedAt === 'string') {
+              localSavedAt = parsed.updatedAt;
+            }
+          }
+        } catch {
+          hasLocalDoc = false;
+        }
+
+        const idbIsNewer =
+          !hasLocalDoc ||
+          (Boolean(idbState.updatedAt) &&
+            (!localSavedAt || idbState.updatedAt > localSavedAt));
+
+        if (idbIsNewer) {
           setDoc(idbState.doc);
           if (idbState.altMeta) setAltMeta(idbState.altMeta);
           if (idbState.alteracoes) setAlteracoes(idbState.alteracoes);
@@ -450,13 +497,25 @@ export function App() {
   useEffect(() => {
     const now = new Date().toISOString();
     try {
-      localStorage.setItem(STORAGE_KEYS.doc, JSON.stringify(doc));
+      const serializedDoc = JSON.stringify(doc);
+      try {
+        localStorage.setItem(STORAGE_KEYS.doc, serializedDoc);
+      } catch {
+        // Libera espaço de cache legado de snapshots antes de desistir do localStorage
+        try {
+          localStorage.removeItem('norma_studio_recovery_v1');
+          localStorage.setItem(STORAGE_KEYS.doc, serializedDoc);
+        } catch {
+          // Segue garantido pelo IndexedDB logo abaixo
+        }
+      }
+      localStorage.setItem(STORAGE_KEYS.docSavedAt, now);
       localStorage.setItem(STORAGE_KEYS.altMeta, JSON.stringify(altMeta));
       localStorage.setItem(STORAGE_KEYS.altItems, JSON.stringify(alteracoes));
       localStorage.setItem(STORAGE_KEYS.auditText, auditText);
       setLastLocalSavedAt(now);
     } catch {
-      // Ignore storage quota errors
+      setLastLocalSavedAt(now);
     }
 
     const flushIdb = () => {
@@ -736,7 +795,11 @@ export function App() {
     const existingCloud = cloudNormas.find((n) => n.id === activeCloudNormaId);
     if (!existingCloud) return null;
     return computeWorkspaceSignature(
-      existingCloud.doc,
+      {
+        ...existingCloud.doc,
+        id: '',
+        observacoes: existingCloud.doc.observacoes ?? '',
+      },
       DEFAULT_ALTERACAO_META,
       []
     );
@@ -753,135 +816,58 @@ export function App() {
     );
   }, [cloudAlteracoesLoaded, cloudAlteracoes, activeCloudAltId]);
 
-  const hasDocImages = (doc.imagens?.length ?? 0) > 0;
+  const knownSyncedNormaSignature =
+    syncedNormaMarker && syncedNormaMarker.id === activeCloudNormaId
+      ? syncedNormaMarker.signature
+      : initialCloudNormaSignature;
 
-  // Auto-save agressivo e resiliente da norma ativa no Firestore:
-  // debounce de 900ms (1.8s com imagens) + teto maxWait de 3.5s (5.5s com imagens),
-  // fila serializada, retry com backoff exponencial e flush em reconexão/visibilitychange
-  const normaAutosave = useFirestoreAutosave({
-    enabled: Boolean(isCloudEligible && googleUser && cloudNormasLoaded),
-    entityKey: activeCloudNormaId,
-    signature: normaSignature,
-    initialCloudSignature: initialCloudNormaSignature,
-    trailingMs: hasDocImages ? 1800 : 900,
-    maxWaitMs: hasDocImages ? 5500 : 3500,
-    pendingStorageKey: STORAGE_KEYS.pendingNormaCloudSync,
-    quotaPaused: cloudQuotaPaused,
-    onSave: async () => {
-      if (!googleUser) return;
-      const exists =
-        knownCloudNormaIdsRef.current.has(activeCloudNormaId) ||
-        cloudNormasRef.current.some((n) => n.id === activeCloudNormaId);
-      await upsertCloudNorma(googleUser.uid, activeCloudNormaId, doc, exists);
-      knownCloudNormaIdsRef.current.add(activeCloudNormaId);
-    },
-    onSaving: () => {
-      setCloudSyncStatus('saving');
-      setCloudSyncError(null);
-    },
-    onSynced: () => {
-      setCloudSyncStatus('synced');
-      setCloudSyncError(null);
-    },
-    onOffline: () => {
-      setCloudSyncStatus('offline');
-      setCloudSyncError(
-        'Sem conexão com a internet. Suas edições continuam salvas localmente e serão enviadas ao Firestore assim que a conexão voltar.'
-      );
-    },
-    onQuotaExceeded: (err) => {
+  const knownSyncedAltSignature =
+    syncedAltMarker && syncedAltMarker.id === activeCloudAltId
+      ? syncedAltMarker.signature
+      : initialCloudAltSignature;
+
+  const hasPendingCloudNormaChanges = Boolean(
+    isCloudEligible &&
+      cloudNormasLoaded &&
+      knownSyncedNormaSignature !== normaSignature
+  );
+
+  const hasPendingCloudAltChanges = Boolean(
+    isCloudEligible &&
+      cloudAlteracoesLoaded &&
+      (knownSyncedAltSignature !== null
+        ? knownSyncedAltSignature !== altSignature
+        : altSignature !== defaultAltSignature)
+  );
+
+  const hasPendingCloudChanges = Boolean(
+    hasPendingCloudNormaChanges || hasPendingCloudAltChanges
+  );
+
+  // Detecta imediatamente erro de cota do Firestore emitido em background pelo SDK
+  useEffect(() => {
+    return subscribeFirestoreQuotaLog((rawMsg) => {
       cloudQuotaPausedRef.current = true;
       setCloudQuotaPaused(true);
       setCloudSyncStatus('error');
       setCloudSyncError(
         formatCloudSyncErrorMessage(
-          err,
-          'Cota diária da nuvem atingida hoje.'
+          new Error(rawMsg),
+          'Cota diária gratuita de gravações na nuvem atingida hoje.'
         )
       );
-    },
-    onError: (err, isTransientRetryScheduled) => {
-      setCloudSyncStatus('error');
-      if (isTransientRetryScheduled) {
-        setCloudSyncError(
-          'Conexão instável com a nuvem. Suas edições estão seguras localmente e o sistema tentará reenviar automaticamente.'
-        );
-      } else {
-        setCloudSyncError(
-          formatCloudSyncErrorMessage(
-            err,
-            'Falha ao salvar norma automaticamente na nuvem.'
-          )
-        );
-      }
-    },
-  });
+    });
+  }, []);
 
-  // Auto-save agressivo e resiliente do ato alterador (NR) no Firestore
-  const altAutosave = useFirestoreAutosave({
-    enabled: Boolean(isCloudEligible && googleUser && cloudAlteracoesLoaded),
-    entityKey: activeCloudAltId,
-    signature: altSignature,
-    initialCloudSignature: initialCloudAltSignature,
-    trailingMs: 900,
-    maxWaitMs: 3500,
-    pendingStorageKey: STORAGE_KEYS.pendingAltCloudSync,
-    quotaPaused: cloudQuotaPaused,
-    onSave: async () => {
-      if (!googleUser) return;
-      const exists =
-        knownCloudAltIdsRef.current.has(activeCloudAltId) ||
-        cloudAlteracoesRef.current.some((a) => a.id === activeCloudAltId);
-      await upsertCloudAlteracao(
-        googleUser.uid,
-        activeCloudAltId,
-        altMeta,
-        alteracoes,
-        exists
-      );
-      knownCloudAltIdsRef.current.add(activeCloudAltId);
-    },
-    onSaving: () => {
-      setCloudSyncStatus('saving');
-      setCloudSyncError(null);
-    },
-    onSynced: () => {
-      setCloudSyncStatus('synced');
-      setCloudSyncError(null);
-    },
-    onOffline: () => {
-      setCloudSyncStatus('offline');
-      setCloudSyncError(
-        'Sem conexão com a internet. Suas alterações continuam salvas localmente e serão sincronizadas ao reconectar.'
-      );
-    },
-    onQuotaExceeded: (err) => {
-      cloudQuotaPausedRef.current = true;
-      setCloudQuotaPaused(true);
-      setCloudSyncStatus('error');
-      setCloudSyncError(
-        formatCloudSyncErrorMessage(
-          err,
-          'Cota diária da nuvem atingida hoje.'
-        )
-      );
-    },
-    onError: (err, isTransientRetryScheduled) => {
-      setCloudSyncStatus('error');
-      if (isTransientRetryScheduled) {
-        setCloudSyncError(
-          'Conexão instável com a nuvem. Alterações salvas localmente; reenvio automático em andamento.'
-        );
-      } else {
-        setCloudSyncError(
-          formatCloudSyncErrorMessage(
-            err,
-            'Falha ao salvar ato alterador automaticamente na nuvem.'
-          )
-        );
-      }
-    },
-  });
+  // Limpa resquícios de filas antigas de autosave automático no localStorage
+  useEffect(() => {
+    try {
+      localStorage.removeItem(STORAGE_KEYS.pendingNormaCloudSync);
+      localStorage.removeItem(STORAGE_KEYS.pendingAltCloudSync);
+    } catch {
+      // Ignora erro de armazenamento
+    }
+  }, []);
 
   // Garante que o indicador visual de sincronização nunca fique preso em 'saving'
   useEffect(() => {
@@ -902,35 +888,61 @@ export function App() {
 
   const handleForceCloudSync = useCallback(async () => {
     if (!isCloudEligible || !googleUser) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setCloudSyncStatus('offline');
+      setCloudSyncError(
+        'Sem conexão com a internet. Suas edições continuam salvas localmente e poderão ser enviadas à nuvem quando a conexão voltar.'
+      );
+      return;
+    }
+
     cloudQuotaPausedRef.current = false;
     setCloudQuotaPaused(false);
-    setCloudSyncStatus('saving');
     setCloudSyncError(null);
+
+    if (!hasPendingCloudNormaChanges && !hasPendingCloudAltChanges) {
+      setCloudSyncStatus('synced');
+      return;
+    }
+
+    setCloudSyncStatus('saving');
     try {
-      const normaExists =
-        knownCloudNormaIdsRef.current.has(activeCloudNormaId) ||
-        cloudNormasRef.current.some((n) => n.id === activeCloudNormaId);
-      const altExists =
-        knownCloudAltIdsRef.current.has(activeCloudAltId) ||
-        cloudAlteracoesRef.current.some((a) => a.id === activeCloudAltId);
-      await withFirestoreTimeout(
-        upsertCloudNorma(googleUser.uid, activeCloudNormaId, doc, normaExists),
-        15000
-      );
-      knownCloudNormaIdsRef.current.add(activeCloudNormaId);
-      await withFirestoreTimeout(
-        upsertCloudAlteracao(
-          googleUser.uid,
-          activeCloudAltId,
-          altMeta,
-          alteracoes,
-          altExists
-        ),
-        15000
-      );
-      knownCloudAltIdsRef.current.add(activeCloudAltId);
-      normaAutosave.markSynced(activeCloudNormaId, normaSignature);
-      altAutosave.markSynced(activeCloudAltId, altSignature);
+      if (hasPendingCloudNormaChanges) {
+        const normaExists =
+          knownCloudNormaIdsRef.current.has(activeCloudNormaId) ||
+          cloudNormasRef.current.some((n) => n.id === activeCloudNormaId);
+        await withFirestoreTimeout(
+          upsertCloudNorma(googleUser.uid, activeCloudNormaId, doc, normaExists),
+          15000
+        );
+        knownCloudNormaIdsRef.current.add(activeCloudNormaId);
+        setSyncedNormaMarker({
+          id: activeCloudNormaId,
+          signature: normaSignature,
+        });
+      }
+
+      if (hasPendingCloudAltChanges) {
+        const altExists =
+          knownCloudAltIdsRef.current.has(activeCloudAltId) ||
+          cloudAlteracoesRef.current.some((a) => a.id === activeCloudAltId);
+        await withFirestoreTimeout(
+          upsertCloudAlteracao(
+            googleUser.uid,
+            activeCloudAltId,
+            altMeta,
+            alteracoes,
+            altExists
+          ),
+          15000
+        );
+        knownCloudAltIdsRef.current.add(activeCloudAltId);
+        setSyncedAltMarker({
+          id: activeCloudAltId,
+          signature: altSignature,
+        });
+      }
+
       setCloudSyncStatus('synced');
     } catch (err) {
       const isOffline =
@@ -950,6 +962,8 @@ export function App() {
   }, [
     isCloudEligible,
     googleUser,
+    hasPendingCloudNormaChanges,
+    hasPendingCloudAltChanges,
     activeCloudNormaId,
     activeCloudAltId,
     doc,
@@ -957,8 +971,6 @@ export function App() {
     alteracoes,
     normaSignature,
     altSignature,
-    normaAutosave,
-    altAutosave,
   ]);
 
   const pushImmediateLocalSnapshot = useCallback(
@@ -990,6 +1002,7 @@ export function App() {
       };
       try {
         localStorage.setItem(STORAGE_KEYS.doc, JSON.stringify(updatedDoc));
+        localStorage.setItem(STORAGE_KEYS.docSavedAt, nowIso);
       } catch {
         // Ignorar erro de quota do localStorage
       }
@@ -1002,13 +1015,15 @@ export function App() {
       });
       await pushImmediateLocalSnapshot(updatedDoc);
 
-      if (isCloudEligible && googleUser && !cloudQuotaPausedRef.current) {
+      if (isCloudEligible && googleUser) {
         if (typeof navigator !== 'undefined' && navigator.onLine === false) {
           setCloudSyncStatus('offline');
           setCloudSyncError(
-            'Sem conexão com a internet. Suas edições foram salvas localmente e serão enviadas à nuvem ao reconectar.'
+            'Sem conexão com a internet. Suas edições foram salvas localmente e você poderá enviá-las à nuvem ao reconectar.'
           );
         } else {
+          cloudQuotaPausedRef.current = false;
+          setCloudQuotaPaused(false);
           setCloudSyncStatus('saving');
           setCloudSyncError(null);
           try {
@@ -1025,7 +1040,10 @@ export function App() {
               15000
             );
             knownCloudNormaIdsRef.current.add(activeCloudNormaId);
-            normaAutosave.markSynced(activeCloudNormaId, normaSignature);
+            setSyncedNormaMarker({
+              id: activeCloudNormaId,
+              signature: normaSignature,
+            });
             setCloudSyncStatus('synced');
           } catch (err) {
             const isOffline =
@@ -1034,7 +1052,6 @@ export function App() {
             if (isFirestoreQuotaError(err)) {
               cloudQuotaPausedRef.current = true;
               setCloudQuotaPaused(true);
-              normaAutosave.markSynced(activeCloudNormaId, normaSignature);
             }
             setCloudSyncError(
               formatCloudSyncErrorMessage(
@@ -1061,7 +1078,92 @@ export function App() {
     googleUser,
     activeCloudNormaId,
     normaSignature,
-    normaAutosave,
+  ]);
+
+  const handleSaveAlteracaoNow = useCallback(async () => {
+    setManualSaving(true);
+    try {
+      const nowIso = new Date().toISOString();
+      try {
+        localStorage.setItem(STORAGE_KEYS.altMeta, JSON.stringify(altMeta));
+        localStorage.setItem(STORAGE_KEYS.altItems, JSON.stringify(alteracoes));
+        localStorage.setItem(STORAGE_KEYS.docSavedAt, nowIso);
+      } catch {
+        // Ignorar erro de quota do localStorage
+      }
+      await saveWorkspaceToIndexedDB({
+        doc,
+        altMeta,
+        alteracoes,
+        auditText,
+        updatedAt: nowIso,
+      });
+      await pushImmediateLocalSnapshot(doc);
+
+      if (isCloudEligible && googleUser) {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          setCloudSyncStatus('offline');
+          setCloudSyncError(
+            'Sem conexão com a internet. O ato alterador foi salvo localmente e poderá ser enviado à nuvem ao reconectar.'
+          );
+        } else {
+          cloudQuotaPausedRef.current = false;
+          setCloudQuotaPaused(false);
+          setCloudSyncStatus('saving');
+          setCloudSyncError(null);
+          try {
+            const exists =
+              knownCloudAltIdsRef.current.has(activeCloudAltId) ||
+              cloudAlteracoesRef.current.some((a) => a.id === activeCloudAltId);
+            await withFirestoreTimeout(
+              upsertCloudAlteracao(
+                googleUser.uid,
+                activeCloudAltId,
+                altMeta,
+                alteracoes,
+                exists
+              ),
+              15000
+            );
+            knownCloudAltIdsRef.current.add(activeCloudAltId);
+            setSyncedAltMarker({
+              id: activeCloudAltId,
+              signature: altSignature,
+            });
+            setCloudSyncStatus('synced');
+          } catch (err) {
+            const isOffline =
+              typeof navigator !== 'undefined' && navigator.onLine === false;
+            setCloudSyncStatus(isOffline ? 'offline' : 'error');
+            if (isFirestoreQuotaError(err)) {
+              cloudQuotaPausedRef.current = true;
+              setCloudQuotaPaused(true);
+            }
+            setCloudSyncError(
+              formatCloudSyncErrorMessage(
+                err,
+                'Falha ao salvar ato alterador na nuvem. Cópia local preservada.'
+              )
+            );
+          }
+        }
+      }
+
+      setSidebarSavedFeedback(true);
+      window.setTimeout(() => setSidebarSavedFeedback(false), 2200);
+    } finally {
+      setManualSaving(false);
+    }
+  }, [
+    doc,
+    altMeta,
+    alteracoes,
+    auditText,
+    pushImmediateLocalSnapshot,
+    isCloudEligible,
+    googleUser,
+    activeCloudAltId,
+    altSignature,
   ]);
 
   const handleSaveAsNewNorma = useCallback(async () => {
@@ -1075,7 +1177,11 @@ export function App() {
         updatedAt: nowIso,
       };
       const clonedSig = computeWorkspaceSignature(
-        clonedDoc,
+        {
+          ...clonedDoc,
+          id: '',
+          observacoes: clonedDoc.observacoes ?? '',
+        },
         DEFAULT_ALTERACAO_META,
         []
       );
@@ -1088,34 +1194,43 @@ export function App() {
       });
       await pushImmediateLocalSnapshot(clonedDoc);
 
-      if (isCloudEligible && googleUser && !cloudQuotaPausedRef.current) {
-        setCloudSyncStatus('saving');
-        setCloudSyncError(null);
-        try {
-          await withFirestoreTimeout(
-            upsertCloudNorma(googleUser.uid, nextId, clonedDoc, false),
-            15000
-          );
-          knownCloudNormaIdsRef.current.add(nextId);
-          setCloudSyncStatus('synced');
-        } catch (err) {
-          const isOffline =
-            typeof navigator !== 'undefined' && navigator.onLine === false;
-          setCloudSyncStatus(isOffline ? 'offline' : 'error');
-          if (isFirestoreQuotaError(err)) {
-            cloudQuotaPausedRef.current = true;
-            setCloudQuotaPaused(true);
-          }
+      if (isCloudEligible && googleUser) {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          setCloudSyncStatus('offline');
           setCloudSyncError(
-            formatCloudSyncErrorMessage(
-              err,
-              'Falha ao salvar nova cópia na nuvem. Cópia local preservada.'
-            )
+            'Sem conexão com a internet. A nova cópia foi salva localmente e poderá ser enviada à nuvem ao reconectar.'
           );
+        } else {
+          cloudQuotaPausedRef.current = false;
+          setCloudQuotaPaused(false);
+          setCloudSyncStatus('saving');
+          setCloudSyncError(null);
+          try {
+            await withFirestoreTimeout(
+              upsertCloudNorma(googleUser.uid, nextId, clonedDoc, false),
+              15000
+            );
+            knownCloudNormaIdsRef.current.add(nextId);
+            setSyncedNormaMarker({ id: nextId, signature: clonedSig });
+            setCloudSyncStatus('synced');
+          } catch (err) {
+            const isOffline =
+              typeof navigator !== 'undefined' && navigator.onLine === false;
+            setCloudSyncStatus(isOffline ? 'offline' : 'error');
+            if (isFirestoreQuotaError(err)) {
+              cloudQuotaPausedRef.current = true;
+              setCloudQuotaPaused(true);
+            }
+            setCloudSyncError(
+              formatCloudSyncErrorMessage(
+                err,
+                'Falha ao salvar nova cópia na nuvem. Cópia local preservada.'
+              )
+            );
+          }
         }
       }
 
-      normaAutosave.markSynced(nextId, clonedSig);
       setActiveCloudNormaId(nextId);
       setDoc(clonedDoc);
       setSidebarSavedFeedback(true);
@@ -1131,54 +1246,39 @@ export function App() {
     pushImmediateLocalSnapshot,
     isCloudEligible,
     googleUser,
-    normaAutosave,
   ]);
 
   const handlePrepareNewDraftSlot = useCallback(async () => {
     await pushImmediateLocalSnapshot(doc);
-    if (isCloudEligible && googleUser && !cloudQuotaPausedRef.current) {
-      try {
-        await normaAutosave.flushNow(false);
-      } catch {
-        // Mantém snapshot local caso falhe sincronização prévia
-      }
-    }
     const freshId = sanitizeFirestoreId(`norma_${Date.now()}`);
-    normaAutosave.resetTracking(null);
+    setSyncedNormaMarker(null);
     setActiveCloudNormaId(freshId);
-  }, [
-    doc,
-    pushImmediateLocalSnapshot,
-    isCloudEligible,
-    googleUser,
-    normaAutosave,
-  ]);
+  }, [doc, pushImmediateLocalSnapshot]);
 
   const handleSelectCloudNorma = useCallback(
     (item: CloudNormaItem) => {
       void pushImmediateLocalSnapshot(doc);
-      if (isCloudEligible && googleUser && !cloudQuotaPausedRef.current) {
-        void normaAutosave.flushNow(false);
-      }
       const selectedSig = computeWorkspaceSignature(
-        item.doc,
+        {
+          ...item.doc,
+          id: '',
+          observacoes: item.doc.observacoes ?? '',
+        },
         DEFAULT_ALTERACAO_META,
         []
       );
       knownCloudNormaIdsRef.current.add(item.id);
-      normaAutosave.markSynced(item.id, selectedSig);
+      setSyncedNormaMarker({ id: item.id, signature: selectedSig });
       setActiveCloudNormaId(item.id);
       setDoc(item.doc);
+      if (!cloudQuotaPausedRef.current) {
+        setCloudSyncStatus('synced');
+        setCloudSyncError(null);
+      }
       setActiveTab('editor');
       setMobileMenuOpen(false);
     },
-    [
-      doc,
-      pushImmediateLocalSnapshot,
-      isCloudEligible,
-      googleUser,
-      normaAutosave,
-    ]
+    [doc, pushImmediateLocalSnapshot]
   );
 
   const handleDeleteCloudNorma = useCallback(
@@ -1187,11 +1287,11 @@ export function App() {
       await deleteCloudNorma(googleUser.uid, normaId);
       knownCloudNormaIdsRef.current.delete(normaId);
       if (normaId === activeCloudNormaId) {
-        normaAutosave.resetTracking(null);
+        setSyncedNormaMarker(null);
         setActiveCloudNormaId(sanitizeFirestoreId(`norma_${Date.now()}`));
       }
     },
-    [googleUser, activeCloudNormaId, normaAutosave]
+    [googleUser, activeCloudNormaId]
   );
 
   const handleCreateNormaRevision = useCallback(
@@ -1978,10 +2078,22 @@ export function App() {
             <div className="pt-3 border-t border-slate-200 space-y-1.5">
               <button
                 type="button"
-                onClick={() => void handleSaveNormaNow()}
+                onClick={() =>
+                  void (isAjusteAtivo
+                    ? handleSaveAlteracaoNow()
+                    : handleSaveNormaNow())
+                }
                 disabled={manualSaving}
-                title="Salvar minuta atual"
-                aria-label="Salvar minuta atual"
+                title={
+                  isAjusteAtivo
+                    ? 'Salvar ato alterador atual'
+                    : 'Salvar minuta atual'
+                }
+                aria-label={
+                  isAjusteAtivo
+                    ? 'Salvar ato alterador atual'
+                    : 'Salvar minuta atual'
+                }
                 className="w-full flex items-center justify-center p-2.5 text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-md transition-colors"
               >
                 {sidebarSavedFeedback ? (
@@ -2050,7 +2162,11 @@ export function App() {
 
                 <button
                   type="button"
-                  onClick={() => void handleSaveNormaNow()}
+                  onClick={() =>
+                    void (isAjusteAtivo
+                      ? handleSaveAlteracaoNow()
+                      : handleSaveNormaNow())
+                  }
                   disabled={manualSaving}
                   className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-md transition-colors whitespace-nowrap"
                 >
@@ -2063,8 +2179,12 @@ export function App() {
                     {manualSaving
                       ? 'Salvando...'
                       : sidebarSavedFeedback
-                        ? 'Minuta salva'
-                        : 'Salvar minuta atual'}
+                        ? isAjusteAtivo
+                          ? 'Ato salvo'
+                          : 'Minuta salva'
+                        : isAjusteAtivo
+                          ? 'Salvar ato alterador'
+                          : 'Salvar minuta atual'}
                   </span>
                 </button>
 
@@ -2267,7 +2387,11 @@ export function App() {
               <div className="px-4 py-3 border-t border-slate-200 space-y-2.5">
                 <button
                   type="button"
-                  onClick={() => void handleSaveNormaNow()}
+                  onClick={() =>
+                    void (isAjusteAtivo
+                      ? handleSaveAlteracaoNow()
+                      : handleSaveNormaNow())
+                  }
                   disabled={manualSaving}
                   className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-md whitespace-nowrap"
                 >
@@ -2280,8 +2404,12 @@ export function App() {
                     {manualSaving
                       ? 'Salvando...'
                       : sidebarSavedFeedback
-                        ? 'Minuta salva'
-                        : 'Salvar minuta atual'}
+                        ? isAjusteAtivo
+                          ? 'Ato salvo'
+                          : 'Minuta salva'
+                        : isAjusteAtivo
+                          ? 'Salvar ato alterador'
+                          : 'Salvar minuta atual'}
                   </span>
                 </button>
 
@@ -2406,12 +2534,19 @@ export function App() {
               <button
                 type="button"
                 onClick={() => handleNavigate('conta')}
+                title={
+                  hasPendingCloudChanges
+                    ? 'Edições salvas localmente no navegador; clique em "Salvar minuta" ou "Sincronizar agora" para gravar no Firestore.'
+                    : 'Salvamento manual na nuvem ativo: todas as alterações atuais já estão sincronizadas.'
+                }
                 className={`hidden md:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 ${
-                  cloudSyncStatus === 'error'
-                    ? 'bg-red-50 text-red-800 border-red-200'
-                    : cloudSyncStatus === 'saving' ||
-                        cloudSyncStatus === 'offline'
-                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                  cloudQuotaPaused ||
+                  cloudSyncStatus === 'saving' ||
+                  cloudSyncStatus === 'offline' ||
+                  (hasPendingCloudChanges && cloudSyncStatus !== 'error')
+                    ? 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'
+                    : cloudSyncStatus === 'error'
+                      ? 'bg-red-50 text-red-800 border-red-200 hover:bg-red-100'
                       : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
                 }`}
               >
@@ -2422,10 +2557,12 @@ export function App() {
                     : cloudSyncStatus === 'offline'
                       ? 'Sem internet (salvo local)'
                       : cloudQuotaPaused
-                        ? 'Nuvem pausada (salvo local)'
+                        ? 'Cota da nuvem pausada (salvo local)'
                         : cloudSyncStatus === 'error'
-                          ? 'Reenviando à nuvem...'
-                          : 'Nuvem salva'}
+                          ? 'Falha ao salvar na nuvem'
+                          : hasPendingCloudChanges
+                            ? 'Alterações locais (não salvo na nuvem)'
+                            : 'Nuvem em dia'}
                 </span>
               </button>
             )}
@@ -2535,6 +2672,7 @@ export function App() {
               localSnapshots={localSnapshots}
               cloudSyncStatus={cloudSyncStatus}
               cloudSyncError={cloudSyncError}
+              hasPendingCloudChanges={hasPendingCloudNormaChanges}
               onSaveNormaNow={handleSaveNormaNow}
               onSaveAsNewNorma={handleSaveAsNewNorma}
               onPrepareNewDraftSlot={handlePrepareNewDraftSlot}
@@ -2566,6 +2704,10 @@ export function App() {
               onChangeMeta={setAltMeta}
               onChangeAlteracoes={setAlteracoes}
               onAuditDraft={handleAuditFromAjuste}
+              hasPendingCloudChanges={hasPendingCloudAltChanges}
+              cloudSyncStatus={cloudSyncStatus}
+              cloudSyncError={cloudSyncError}
+              onSaveAlteracaoNow={handleSaveAlteracaoNow}
             />
           )}
           {activeTab === 'auditor' && (
@@ -2633,6 +2775,8 @@ export function App() {
               activeCloudAltId={activeCloudAltId}
               cloudSyncStatus={cloudSyncStatus}
               cloudSyncError={cloudSyncError}
+              cloudQuotaPaused={cloudQuotaPaused}
+              hasPendingCloudChanges={hasPendingCloudChanges}
               onOpenAuthScreen={() => void handleGoogleSignOut()}
               onSignOut={handleGoogleSignOut}
               onUpdateProfile={async (data) => {
@@ -2652,14 +2796,22 @@ export function App() {
               }}
               onSelectCloudNorma={(item) => {
                 const selectedSig = computeWorkspaceSignature(
-                  item.doc,
+                  {
+                    ...item.doc,
+                    id: '',
+                    observacoes: item.doc.observacoes ?? '',
+                  },
                   DEFAULT_ALTERACAO_META,
                   []
                 );
                 knownCloudNormaIdsRef.current.add(item.id);
-                normaAutosave.markSynced(item.id, selectedSig);
+                setSyncedNormaMarker({ id: item.id, signature: selectedSig });
                 setActiveCloudNormaId(item.id);
                 setDoc(item.doc);
+                if (!cloudQuotaPausedRef.current) {
+                  setCloudSyncStatus('synced');
+                  setCloudSyncError(null);
+                }
                 setActiveTab('editor');
               }}
               onCreateNewCloudNorma={async () => {
@@ -2675,15 +2827,45 @@ export function App() {
                   updatedAt: new Date().toISOString(),
                 };
                 const freshSig = computeWorkspaceSignature(
-                  freshDoc,
+                  {
+                    ...freshDoc,
+                    id: '',
+                    observacoes: freshDoc.observacoes ?? '',
+                  },
                   DEFAULT_ALTERACAO_META,
                   []
                 );
-                await upsertCloudNorma(googleUser.uid, nextId, freshDoc, false);
-                knownCloudNormaIdsRef.current.add(nextId);
-                normaAutosave.markSynced(nextId, freshSig);
+                setSyncedNormaMarker(null);
                 setActiveCloudNormaId(nextId);
                 setDoc(freshDoc);
+                try {
+                  cloudQuotaPausedRef.current = false;
+                  setCloudQuotaPaused(false);
+                  setCloudSyncStatus('saving');
+                  setCloudSyncError(null);
+                  await withFirestoreTimeout(
+                    upsertCloudNorma(googleUser.uid, nextId, freshDoc, false),
+                    15000
+                  );
+                  knownCloudNormaIdsRef.current.add(nextId);
+                  setSyncedNormaMarker({ id: nextId, signature: freshSig });
+                  setCloudSyncStatus('synced');
+                } catch (err) {
+                  const isOffline =
+                    typeof navigator !== 'undefined' &&
+                    navigator.onLine === false;
+                  setCloudSyncStatus(isOffline ? 'offline' : 'error');
+                  if (isFirestoreQuotaError(err)) {
+                    cloudQuotaPausedRef.current = true;
+                    setCloudQuotaPaused(true);
+                  }
+                  setCloudSyncError(
+                    formatCloudSyncErrorMessage(
+                      err,
+                      'Nova minuta criada localmente, mas falhou ao gravar na nuvem.'
+                    )
+                  );
+                }
                 setActiveTab('editor');
               }}
               onDeleteCloudNorma={async (normaId) => {
@@ -2691,7 +2873,7 @@ export function App() {
                 await deleteCloudNorma(googleUser.uid, normaId);
                 knownCloudNormaIdsRef.current.delete(normaId);
                 if (normaId === activeCloudNormaId) {
-                  normaAutosave.resetTracking(null);
+                  setSyncedNormaMarker(null);
                   setActiveCloudNormaId(sanitizeFirestoreId(`norma_${Date.now()}`));
                 }
               }}
@@ -2702,10 +2884,14 @@ export function App() {
                   item.dispositivos
                 );
                 knownCloudAltIdsRef.current.add(item.id);
-                altAutosave.markSynced(item.id, selectedSig);
+                setSyncedAltMarker({ id: item.id, signature: selectedSig });
                 setActiveCloudAltId(item.id);
                 setAltMeta(item.meta);
                 setAlteracoes(item.dispositivos);
+                if (!cloudQuotaPausedRef.current) {
+                  setCloudSyncStatus('synced');
+                  setCloudSyncError(null);
+                }
                 setActiveTab('ajuste');
               }}
               onCreateNewCloudAlteracao={async () => {
@@ -2720,18 +2906,44 @@ export function App() {
                   freshMeta,
                   []
                 );
-                await upsertCloudAlteracao(
-                  googleUser.uid,
-                  nextId,
-                  freshMeta,
-                  [],
-                  false
-                );
-                knownCloudAltIdsRef.current.add(nextId);
-                altAutosave.markSynced(nextId, freshSig);
+                setSyncedAltMarker(null);
                 setActiveCloudAltId(nextId);
                 setAltMeta(freshMeta);
                 setAlteracoes([]);
+                try {
+                  cloudQuotaPausedRef.current = false;
+                  setCloudQuotaPaused(false);
+                  setCloudSyncStatus('saving');
+                  setCloudSyncError(null);
+                  await withFirestoreTimeout(
+                    upsertCloudAlteracao(
+                      googleUser.uid,
+                      nextId,
+                      freshMeta,
+                      [],
+                      false
+                    ),
+                    15000
+                  );
+                  knownCloudAltIdsRef.current.add(nextId);
+                  setSyncedAltMarker({ id: nextId, signature: freshSig });
+                  setCloudSyncStatus('synced');
+                } catch (err) {
+                  const isOffline =
+                    typeof navigator !== 'undefined' &&
+                    navigator.onLine === false;
+                  setCloudSyncStatus(isOffline ? 'offline' : 'error');
+                  if (isFirestoreQuotaError(err)) {
+                    cloudQuotaPausedRef.current = true;
+                    setCloudQuotaPaused(true);
+                  }
+                  setCloudSyncError(
+                    formatCloudSyncErrorMessage(
+                      err,
+                      'Novo ato alterador criado localmente, mas falhou ao gravar na nuvem.'
+                    )
+                  );
+                }
                 setActiveTab('ajuste');
               }}
               onDeleteCloudAlteracao={async (altId) => {
@@ -2739,7 +2951,7 @@ export function App() {
                 await deleteCloudAlteracao(googleUser.uid, altId);
                 knownCloudAltIdsRef.current.delete(altId);
                 if (altId === activeCloudAltId) {
-                  altAutosave.resetTracking(null);
+                  setSyncedAltMarker(null);
                   setActiveCloudAltId(sanitizeFirestoreId(`alt_${Date.now()}`));
                 }
               }}

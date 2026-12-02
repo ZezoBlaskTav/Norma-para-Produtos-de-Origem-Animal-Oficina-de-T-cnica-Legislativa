@@ -3,6 +3,10 @@ import {
   isFirestoreQuotaError,
   isFirestoreTransientError,
 } from '../utils/cloudStorage';
+import {
+  getRecentFirestoreQuotaError,
+  subscribeFirestoreQuotaLog,
+} from '../utils/googleAuth';
 
 export interface UseFirestoreAutosaveOptions {
   /** Ativa o autosave apenas quando autenticado, aprovado e dados iniciais da nuvem carregados */
@@ -104,21 +108,49 @@ function isBrowserOnline(): boolean {
 
 function withWriteTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    let unsubscribeQuota: (() => void) | null = null;
+
+    const cleanup = () => {
+      window.clearTimeout(timer);
+      if (unsubscribeQuota) {
+        unsubscribeQuota();
+        unsubscribeQuota = null;
+      }
+    };
+
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+
     const timer = window.setTimeout(() => {
-      reject(
+      const recentQuota = getRecentFirestoreQuotaError();
+      fail(
         new Error(
-          'Tempo limite excedido ao aguardar resposta do servidor (network timeout).'
+          recentQuota ||
+            'Tempo limite excedido ao aguardar resposta do servidor (network timeout).'
         )
       );
     }, timeoutMs);
 
+    unsubscribeQuota = subscribeFirestoreQuotaLog((quotaMessage) => {
+      fail(new Error(quotaMessage));
+    });
+
     promise.then(
       (value) => {
-        window.clearTimeout(timer);
+        if (settled) return;
+        settled = true;
+        cleanup();
         resolve(value);
       },
       (err) => {
-        window.clearTimeout(timer);
+        if (settled) return;
+        settled = true;
+        cleanup();
         reject(err);
       }
     );
@@ -262,8 +294,11 @@ export function useFirestoreAutosave({
         if (isFirestoreQuotaError(err)) {
           dirtySinceRef.current = null;
           retryCountRef.current = 0;
-          lastSyncedSigRef.current = attemptSig;
-          clearPendingDirtyFlag(ctx.pendingStorageKey);
+          writePendingDirtyFlag(
+            ctx.pendingStorageKey,
+            attemptEntityKey,
+            attemptSig
+          );
           isReportingSavingRef.current = false;
           ctx.onQuotaExceeded(err);
         } else if (!isBrowserOnline()) {
