@@ -140,17 +140,25 @@ import {
   moveArtigoInList,
   moveDivisionGroupInArtigos,
   moveIncisoInArtigos,
+  moveItemInArtigos,
   moveParagrafoAlineaInArtigos,
   moveParagrafoInArtigos,
   moveParagrafoIncisoInArtigos,
+  moveParagrafoItemInArtigos,
+  moveParagrafoSubitemInArtigos,
   moveSubdivisionBlockInArtigos,
+  moveSubitemInArtigos,
   reorderAlineasInArtigos,
   reorderArtigosSubsetInList,
   reorderExplicitDivisionGroupsInArtigos,
   reorderIncisosInArtigos,
+  reorderItensInArtigos,
   reorderParagrafoAlineasInArtigos,
   reorderParagrafoIncisosInArtigos,
+  reorderParagrafoItensInArtigos,
+  reorderParagrafoSubitensInArtigos,
   reorderParagrafosInArtigos,
+  reorderSubitensInArtigos,
 } from '../utils/normaReorder';
 import {
   FieldReviewHints,
@@ -263,6 +271,17 @@ function getDocFieldText(doc: NormaDocument, fieldKey: string): string | null {
     const inc = art.incisos.find((i) => i.id === parts[2]);
     return inc?.alineas.find((al) => al.id === parts[3])?.texto ?? null;
   }
+  if (kind === 'item') {
+    const inc = art.incisos.find((i) => i.id === parts[2]);
+    const al = inc?.alineas.find((a) => a.id === parts[3]);
+    return al?.itens?.find((it) => it.id === parts[4])?.texto ?? null;
+  }
+  if (kind === 'subitem') {
+    const inc = art.incisos.find((i) => i.id === parts[2]);
+    const al = inc?.alineas.find((a) => a.id === parts[3]);
+    const it = al?.itens?.find((x) => x.id === parts[4]);
+    return it?.subitens?.find((s) => s.id === parts[5])?.texto ?? null;
+  }
   if (kind === 'paragrafo') {
     return art.paragrafos.find((p) => p.id === parts[2])?.texto ?? null;
   }
@@ -274,6 +293,19 @@ function getDocFieldText(doc: NormaDocument, fieldKey: string): string | null {
     const par = art.paragrafos.find((p) => p.id === parts[2]);
     const inc = par?.incisos?.find((i) => i.id === parts[3]);
     return inc?.alineas.find((al) => al.id === parts[4])?.texto ?? null;
+  }
+  if (kind === 'par_item') {
+    const par = art.paragrafos.find((p) => p.id === parts[2]);
+    const inc = par?.incisos?.find((i) => i.id === parts[3]);
+    const al = inc?.alineas.find((a) => a.id === parts[4]);
+    return al?.itens?.find((it) => it.id === parts[5])?.texto ?? null;
+  }
+  if (kind === 'par_subitem') {
+    const par = art.paragrafos.find((p) => p.id === parts[2]);
+    const inc = par?.incisos?.find((i) => i.id === parts[3]);
+    const al = inc?.alineas.find((a) => a.id === parts[4]);
+    const it = al?.itens?.find((x) => x.id === parts[5]);
+    return it?.subitens?.find((s) => s.id === parts[6])?.texto ?? null;
   }
   return null;
 }
@@ -1105,7 +1137,7 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
       const nextItem: NormaImagemItem = {
         id: uid('img'),
         titulo: cleanName
-          ? `MODELO REFERENTE AO ${artLabel.toUpperCase()} — ${cleanName.toUpperCase()}`
+          ? `MODELO REFERENTE AO ${artLabel.replace(/\.$/, '').toUpperCase()} — ${cleanName.toUpperCase()}`
           : '',
         legenda: '',
         dataUrl: processed.dataUrl,
@@ -1255,6 +1287,241 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                   ? {
                       ...i,
                       alineas: i.alineas.filter((al) => al.id !== alId),
+                    }
+                  : i
+              ),
+            }
+          : a
+      )
+    );
+  };
+
+  const addAlineaItem = (artId: string, incId: string, alId: string) => {
+    updateField(
+      'artigos',
+      doc.artigos.map((a) =>
+        a.id === artId
+          ? {
+              ...a,
+              incisos: a.incisos.map((i) =>
+                i.id === incId
+                  ? {
+                      ...i,
+                      alineas: i.alineas.map((al) =>
+                        al.id === alId
+                          ? {
+                              ...al,
+                              itens: [
+                                ...(al.itens || []),
+                                { id: uid('it'), texto: '', subitens: [] },
+                              ],
+                            }
+                          : al
+                      ),
+                    }
+                  : i
+              ),
+            }
+          : a
+      )
+    );
+  };
+
+  const updateAlineaItem = (
+    artId: string,
+    incId: string,
+    alId: string,
+    itemId: string,
+    texto: string
+  ) => {
+    updateField(
+      'artigos',
+      doc.artigos.map((a) =>
+        a.id === artId
+          ? {
+              ...a,
+              incisos: a.incisos.map((i) =>
+                i.id === incId
+                  ? {
+                      ...i,
+                      alineas: i.alineas.map((al) =>
+                        al.id === alId
+                          ? {
+                              ...al,
+                              itens: (al.itens || []).map((it) =>
+                                it.id === itemId ? { ...it, texto } : it
+                              ),
+                            }
+                          : al
+                      ),
+                    }
+                  : i
+              ),
+            }
+          : a
+      )
+    );
+  };
+
+  const removeAlineaItem = (
+    artId: string,
+    incId: string,
+    alId: string,
+    itemId: string
+  ) => {
+    updateField(
+      'artigos',
+      doc.artigos.map((a) =>
+        a.id === artId
+          ? {
+              ...a,
+              incisos: a.incisos.map((i) =>
+                i.id === incId
+                  ? {
+                      ...i,
+                      alineas: i.alineas.map((al) =>
+                        al.id === alId
+                          ? {
+                              ...al,
+                              itens: (al.itens || []).filter(
+                                (it) => it.id !== itemId
+                              ),
+                            }
+                          : al
+                      ),
+                    }
+                  : i
+              ),
+            }
+          : a
+      )
+    );
+  };
+
+  const addItemSubitem = (
+    artId: string,
+    incId: string,
+    alId: string,
+    itemId: string
+  ) => {
+    updateField(
+      'artigos',
+      doc.artigos.map((a) =>
+        a.id === artId
+          ? {
+              ...a,
+              incisos: a.incisos.map((i) =>
+                i.id === incId
+                  ? {
+                      ...i,
+                      alineas: i.alineas.map((al) =>
+                        al.id === alId
+                          ? {
+                              ...al,
+                              itens: (al.itens || []).map((it) =>
+                                it.id === itemId
+                                  ? {
+                                      ...it,
+                                      subitens: [
+                                        ...(it.subitens || []),
+                                        { id: uid('sub'), texto: '' },
+                                      ],
+                                    }
+                                  : it
+                              ),
+                            }
+                          : al
+                      ),
+                    }
+                  : i
+              ),
+            }
+          : a
+      )
+    );
+  };
+
+  const updateItemSubitem = (
+    artId: string,
+    incId: string,
+    alId: string,
+    itemId: string,
+    subId: string,
+    texto: string
+  ) => {
+    updateField(
+      'artigos',
+      doc.artigos.map((a) =>
+        a.id === artId
+          ? {
+              ...a,
+              incisos: a.incisos.map((i) =>
+                i.id === incId
+                  ? {
+                      ...i,
+                      alineas: i.alineas.map((al) =>
+                        al.id === alId
+                          ? {
+                              ...al,
+                              itens: (al.itens || []).map((it) =>
+                                it.id === itemId
+                                  ? {
+                                      ...it,
+                                      subitens: (it.subitens || []).map(
+                                        (sub) =>
+                                          sub.id === subId
+                                            ? { ...sub, texto }
+                                            : sub
+                                      ),
+                                    }
+                                  : it
+                              ),
+                            }
+                          : al
+                      ),
+                    }
+                  : i
+              ),
+            }
+          : a
+      )
+    );
+  };
+
+  const removeItemSubitem = (
+    artId: string,
+    incId: string,
+    alId: string,
+    itemId: string,
+    subId: string
+  ) => {
+    updateField(
+      'artigos',
+      doc.artigos.map((a) =>
+        a.id === artId
+          ? {
+              ...a,
+              incisos: a.incisos.map((i) =>
+                i.id === incId
+                  ? {
+                      ...i,
+                      alineas: i.alineas.map((al) =>
+                        al.id === alId
+                          ? {
+                              ...al,
+                              itens: (al.itens || []).map((it) =>
+                                it.id === itemId
+                                  ? {
+                                      ...it,
+                                      subitens: (it.subitens || []).filter(
+                                        (sub) => sub.id !== subId
+                                      ),
+                                    }
+                                  : it
+                              ),
+                            }
+                          : al
+                      ),
                     }
                   : i
               ),
@@ -1470,6 +1737,296 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                           ? {
                               ...i,
                               alineas: i.alineas.filter((al) => al.id !== alId),
+                            }
+                          : i
+                      ),
+                    }
+                  : p
+              ),
+            }
+          : a
+      )
+    );
+  };
+
+  const addParagrafoAlineaItem = (
+    artId: string,
+    parId: string,
+    incId: string,
+    alId: string
+  ) => {
+    updateField(
+      'artigos',
+      doc.artigos.map((a) =>
+        a.id === artId
+          ? {
+              ...a,
+              paragrafos: a.paragrafos.map((p) =>
+                p.id === parId
+                  ? {
+                      ...p,
+                      incisos: (p.incisos || []).map((i) =>
+                        i.id === incId
+                          ? {
+                              ...i,
+                              alineas: i.alineas.map((al) =>
+                                al.id === alId
+                                  ? {
+                                      ...al,
+                                      itens: [
+                                        ...(al.itens || []),
+                                        { id: uid('it'), texto: '', subitens: [] },
+                                      ],
+                                    }
+                                  : al
+                              ),
+                            }
+                          : i
+                      ),
+                    }
+                  : p
+              ),
+            }
+          : a
+      )
+    );
+  };
+
+  const updateParagrafoAlineaItem = (
+    artId: string,
+    parId: string,
+    incId: string,
+    alId: string,
+    itemId: string,
+    texto: string
+  ) => {
+    updateField(
+      'artigos',
+      doc.artigos.map((a) =>
+        a.id === artId
+          ? {
+              ...a,
+              paragrafos: a.paragrafos.map((p) =>
+                p.id === parId
+                  ? {
+                      ...p,
+                      incisos: (p.incisos || []).map((i) =>
+                        i.id === incId
+                          ? {
+                              ...i,
+                              alineas: i.alineas.map((al) =>
+                                al.id === alId
+                                  ? {
+                                      ...al,
+                                      itens: (al.itens || []).map((it) =>
+                                        it.id === itemId ? { ...it, texto } : it
+                                      ),
+                                    }
+                                  : al
+                              ),
+                            }
+                          : i
+                      ),
+                    }
+                  : p
+              ),
+            }
+          : a
+      )
+    );
+  };
+
+  const removeParagrafoAlineaItem = (
+    artId: string,
+    parId: string,
+    incId: string,
+    alId: string,
+    itemId: string
+  ) => {
+    updateField(
+      'artigos',
+      doc.artigos.map((a) =>
+        a.id === artId
+          ? {
+              ...a,
+              paragrafos: a.paragrafos.map((p) =>
+                p.id === parId
+                  ? {
+                      ...p,
+                      incisos: (p.incisos || []).map((i) =>
+                        i.id === incId
+                          ? {
+                              ...i,
+                              alineas: i.alineas.map((al) =>
+                                al.id === alId
+                                  ? {
+                                      ...al,
+                                      itens: (al.itens || []).filter(
+                                        (it) => it.id !== itemId
+                                      ),
+                                    }
+                                  : al
+                              ),
+                            }
+                          : i
+                      ),
+                    }
+                  : p
+              ),
+            }
+          : a
+      )
+    );
+  };
+
+  const addParagrafoItemSubitem = (
+    artId: string,
+    parId: string,
+    incId: string,
+    alId: string,
+    itemId: string
+  ) => {
+    updateField(
+      'artigos',
+      doc.artigos.map((a) =>
+        a.id === artId
+          ? {
+              ...a,
+              paragrafos: a.paragrafos.map((p) =>
+                p.id === parId
+                  ? {
+                      ...p,
+                      incisos: (p.incisos || []).map((i) =>
+                        i.id === incId
+                          ? {
+                              ...i,
+                              alineas: i.alineas.map((al) =>
+                                al.id === alId
+                                  ? {
+                                      ...al,
+                                      itens: (al.itens || []).map((it) =>
+                                        it.id === itemId
+                                          ? {
+                                              ...it,
+                                              subitens: [
+                                                ...(it.subitens || []),
+                                                { id: uid('sub'), texto: '' },
+                                              ],
+                                            }
+                                          : it
+                                      ),
+                                    }
+                                  : al
+                              ),
+                            }
+                          : i
+                      ),
+                    }
+                  : p
+              ),
+            }
+          : a
+      )
+    );
+  };
+
+  const updateParagrafoItemSubitem = (
+    artId: string,
+    parId: string,
+    incId: string,
+    alId: string,
+    itemId: string,
+    subId: string,
+    texto: string
+  ) => {
+    updateField(
+      'artigos',
+      doc.artigos.map((a) =>
+        a.id === artId
+          ? {
+              ...a,
+              paragrafos: a.paragrafos.map((p) =>
+                p.id === parId
+                  ? {
+                      ...p,
+                      incisos: (p.incisos || []).map((i) =>
+                        i.id === incId
+                          ? {
+                              ...i,
+                              alineas: i.alineas.map((al) =>
+                                al.id === alId
+                                  ? {
+                                      ...al,
+                                      itens: (al.itens || []).map((it) =>
+                                        it.id === itemId
+                                          ? {
+                                              ...it,
+                                              subitens: (
+                                                it.subitens || []
+                                              ).map((sub) =>
+                                                sub.id === subId
+                                                  ? { ...sub, texto }
+                                                  : sub
+                                              ),
+                                            }
+                                          : it
+                                      ),
+                                    }
+                                  : al
+                              ),
+                            }
+                          : i
+                      ),
+                    }
+                  : p
+              ),
+            }
+          : a
+      )
+    );
+  };
+
+  const removeParagrafoItemSubitem = (
+    artId: string,
+    parId: string,
+    incId: string,
+    alId: string,
+    itemId: string,
+    subId: string
+  ) => {
+    updateField(
+      'artigos',
+      doc.artigos.map((a) =>
+        a.id === artId
+          ? {
+              ...a,
+              paragrafos: a.paragrafos.map((p) =>
+                p.id === parId
+                  ? {
+                      ...p,
+                      incisos: (p.incisos || []).map((i) =>
+                        i.id === incId
+                          ? {
+                              ...i,
+                              alineas: i.alineas.map((al) =>
+                                al.id === alId
+                                  ? {
+                                      ...al,
+                                      itens: (al.itens || []).map((it) =>
+                                        it.id === itemId
+                                          ? {
+                                              ...it,
+                                              subitens: (
+                                                it.subitens || []
+                                              ).filter(
+                                                (sub) => sub.id !== subId
+                                              ),
+                                            }
+                                          : it
+                                      ),
+                                    }
+                                  : al
+                              ),
                             }
                           : i
                       ),
@@ -1735,6 +2292,159 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
       artId,
       parId,
       incId,
+      reorderedIds
+    );
+    if (nextArtigos !== doc.artigos) updateField('artigos', nextArtigos);
+  };
+
+  const handleMoveAlineaItem = (
+    artId: string,
+    incId: string,
+    alId: string,
+    itemIndex: number,
+    direction: ReorderDirection
+  ) => {
+    updateField(
+      'artigos',
+      moveItemInArtigos(doc.artigos, artId, incId, alId, itemIndex, direction)
+    );
+  };
+
+  const handleReorderAlineaItens = (
+    artId: string,
+    incId: string,
+    alId: string,
+    reorderedIds: string[]
+  ) => {
+    const nextArtigos = reorderItensInArtigos(
+      doc.artigos,
+      artId,
+      incId,
+      alId,
+      reorderedIds
+    );
+    if (nextArtigos !== doc.artigos) updateField('artigos', nextArtigos);
+  };
+
+  const handleMoveItemSubitem = (
+    artId: string,
+    incId: string,
+    alId: string,
+    itemId: string,
+    subIndex: number,
+    direction: ReorderDirection
+  ) => {
+    updateField(
+      'artigos',
+      moveSubitemInArtigos(
+        doc.artigos,
+        artId,
+        incId,
+        alId,
+        itemId,
+        subIndex,
+        direction
+      )
+    );
+  };
+
+  const handleReorderItemSubitens = (
+    artId: string,
+    incId: string,
+    alId: string,
+    itemId: string,
+    reorderedIds: string[]
+  ) => {
+    const nextArtigos = reorderSubitensInArtigos(
+      doc.artigos,
+      artId,
+      incId,
+      alId,
+      itemId,
+      reorderedIds
+    );
+    if (nextArtigos !== doc.artigos) updateField('artigos', nextArtigos);
+  };
+
+  const handleMoveParagrafoAlineaItem = (
+    artId: string,
+    parId: string,
+    incId: string,
+    alId: string,
+    itemIndex: number,
+    direction: ReorderDirection
+  ) => {
+    updateField(
+      'artigos',
+      moveParagrafoItemInArtigos(
+        doc.artigos,
+        artId,
+        parId,
+        incId,
+        alId,
+        itemIndex,
+        direction
+      )
+    );
+  };
+
+  const handleReorderParagrafoAlineaItens = (
+    artId: string,
+    parId: string,
+    incId: string,
+    alId: string,
+    reorderedIds: string[]
+  ) => {
+    const nextArtigos = reorderParagrafoItensInArtigos(
+      doc.artigos,
+      artId,
+      parId,
+      incId,
+      alId,
+      reorderedIds
+    );
+    if (nextArtigos !== doc.artigos) updateField('artigos', nextArtigos);
+  };
+
+  const handleMoveParagrafoItemSubitem = (
+    artId: string,
+    parId: string,
+    incId: string,
+    alId: string,
+    itemId: string,
+    subIndex: number,
+    direction: ReorderDirection
+  ) => {
+    updateField(
+      'artigos',
+      moveParagrafoSubitemInArtigos(
+        doc.artigos,
+        artId,
+        parId,
+        incId,
+        alId,
+        itemId,
+        subIndex,
+        direction
+      )
+    );
+  };
+
+  const handleReorderParagrafoItemSubitens = (
+    artId: string,
+    parId: string,
+    incId: string,
+    alId: string,
+    itemId: string,
+    reorderedIds: string[]
+  ) => {
+    const nextArtigos = reorderParagrafoSubitensInArtigos(
+      doc.artigos,
+      artId,
+      parId,
+      incId,
+      alId,
+      itemId,
       reorderedIds
     );
     if (nextArtigos !== doc.artigos) updateField('artigos', nextArtigos);
@@ -4067,111 +4777,528 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                       {({
                                         isDragging: isAlDragging,
                                         startDrag: startAlDrag,
-                                      }) => (
-                                        <div
-                                          data-review-field={`alinea:${art.id}:${inc.id}:${al.id}`}
-                                          className="space-y-1"
-                                        >
-                                          <div className="flex items-start gap-2">
-                                            {inc.alineas.length > 1 && (
-                                              <div className="pt-0.5">
-                                                <SortableDragHandleButton
-                                                  onPointerDown={startAlDrag}
-                                                  isDragging={isAlDragging}
-                                                  compact
-                                                  label={`Arrastar alínea ${toLetter(alIdx)})`}
-                                                />
-                                              </div>
-                                            )}
-                                            <span className="font-mono text-xs text-slate-500 pt-1.5 w-6 whitespace-nowrap shrink-0">
-                                              {toLetter(alIdx)})
-                                            </span>
-                                            <ReviewedTextarea
-                                              rows={1}
-                                              value={al.texto}
-                                              onChange={(e) =>
-                                                updateAlinea(
-                                                  art.id,
-                                                  inc.id,
-                                                  al.id,
-                                                  e.target.value
-                                                )
-                                              }
-                                              placeholder="Texto da alínea..."
-                                              findings={
-                                                review.byField[
-                                                  `alinea:${art.id}:${inc.id}:${al.id}`
-                                                ] || []
-                                              }
-                                              highlightEnabled={highlightReview}
-                                              {...getFieldMarkProps(
-                                                `alinea:${art.id}:${inc.id}:${al.id}`,
-                                                `${artLabel.replace(/\.$/, '')}, inc. ${toRoman(iIdx + 1)}, alínea "${toLetter(alIdx)}"`
-                                              )}
-                                              onApplyFix={handleApplyReviewFix}
-                                              onIgnoreFinding={handleIgnoreFinding}
-                                              onAddToDictionary={addToDictionary}
-                                              wrapperClassName="flex-1 min-w-0"
-                                              textStyleClassName="text-xs text-slate-900 leading-relaxed px-2.5 py-1.5"
-                                              {...nativeFieldProps}
-                                            />
-                                            {inc.alineas.length > 1 &&
-                                              renderReorderStepper({
-                                                canUp: alIdx > 0,
-                                                canDown:
-                                                  alIdx <
-                                                  inc.alineas.length - 1,
-                                                onUp: () =>
-                                                  handleMoveAlinea(
-                                                    art.id,
-                                                    inc.id,
-                                                    alIdx,
-                                                    'up'
-                                                  ),
-                                                onDown: () =>
-                                                  handleMoveAlinea(
-                                                    art.id,
-                                                    inc.id,
-                                                    alIdx,
-                                                    'down'
-                                                  ),
-                                                upLabel: `Subir alínea ${toLetter(alIdx)})`,
-                                                downLabel: `Descer alínea ${toLetter(alIdx)})`,
-                                                groupLabel: 'Reordenar alínea',
-                                                compact: true,
-                                              })}
-                                            <button
-                                              type="button"
-                                              onClick={() =>
-                                                removeAlinea(
-                                                  art.id,
-                                                  inc.id,
-                                                  al.id
-                                                )
-                                              }
-                                              aria-label="Remover alínea"
-                                              className="p-1 text-slate-400 hover:text-red-600 shrink-0"
+                                      }) => {
+                                        const alItens = al.itens || [];
+                                        return (
+                                          <>
+                                            <div
+                                              data-review-field={`alinea:${art.id}:${inc.id}:${al.id}`}
+                                              className="space-y-1"
                                             >
-                                              <Trash2 className="w-3.5 h-3.5" />
-                                            </button>
-                                          </div>
-                                          {showInlineHints && (
-                                            <div className="pl-8">
-                                              <FieldReviewHints
-                                                findings={
-                                                  review.byField[
-                                                    `alinea:${art.id}:${inc.id}:${al.id}`
-                                                  ] || []
-                                                }
-                                                onApplyFix={
-                                                  handleApplyReviewFix
-                                                }
-                                                onIgnore={handleIgnoreFinding}
-                                              />
+                                              <div className="flex items-start gap-2">
+                                                {inc.alineas.length > 1 && (
+                                                  <div className="pt-0.5">
+                                                    <SortableDragHandleButton
+                                                      onPointerDown={startAlDrag}
+                                                      isDragging={isAlDragging}
+                                                      compact
+                                                      label={`Arrastar alínea ${toLetter(alIdx)})`}
+                                                    />
+                                                  </div>
+                                                )}
+                                                <span className="font-mono text-xs text-slate-500 pt-1.5 w-6 whitespace-nowrap shrink-0">
+                                                  {toLetter(alIdx)})
+                                                </span>
+                                                <ReviewedTextarea
+                                                  rows={1}
+                                                  value={al.texto}
+                                                  onChange={(e) =>
+                                                    updateAlinea(
+                                                      art.id,
+                                                      inc.id,
+                                                      al.id,
+                                                      e.target.value
+                                                    )
+                                                  }
+                                                  placeholder="Texto da alínea..."
+                                                  findings={
+                                                    review.byField[
+                                                      `alinea:${art.id}:${inc.id}:${al.id}`
+                                                    ] || []
+                                                  }
+                                                  highlightEnabled={
+                                                    highlightReview
+                                                  }
+                                                  {...getFieldMarkProps(
+                                                    `alinea:${art.id}:${inc.id}:${al.id}`,
+                                                    `${artLabel.replace(/\.$/, '')}, inc. ${toRoman(iIdx + 1)}, alínea "${toLetter(alIdx)}"`
+                                                  )}
+                                                  onApplyFix={
+                                                    handleApplyReviewFix
+                                                  }
+                                                  onIgnoreFinding={
+                                                    handleIgnoreFinding
+                                                  }
+                                                  onAddToDictionary={
+                                                    addToDictionary
+                                                  }
+                                                  wrapperClassName="flex-1 min-w-0"
+                                                  textStyleClassName="text-xs text-slate-900 leading-relaxed px-2.5 py-1.5"
+                                                  {...nativeFieldProps}
+                                                />
+                                                {inc.alineas.length > 1 &&
+                                                  renderReorderStepper({
+                                                    canUp: alIdx > 0,
+                                                    canDown:
+                                                      alIdx <
+                                                      inc.alineas.length - 1,
+                                                    onUp: () =>
+                                                      handleMoveAlinea(
+                                                        art.id,
+                                                        inc.id,
+                                                        alIdx,
+                                                        'up'
+                                                      ),
+                                                    onDown: () =>
+                                                      handleMoveAlinea(
+                                                        art.id,
+                                                        inc.id,
+                                                        alIdx,
+                                                        'down'
+                                                      ),
+                                                    upLabel: `Subir alínea ${toLetter(alIdx)})`,
+                                                    downLabel: `Descer alínea ${toLetter(alIdx)})`,
+                                                    groupLabel:
+                                                      'Reordenar alínea',
+                                                    compact: true,
+                                                  })}
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    addAlineaItem(
+                                                      art.id,
+                                                      inc.id,
+                                                      al.id
+                                                    )
+                                                  }
+                                                  className="px-2 py-1 text-xs font-medium text-slate-600 hover:text-slate-900 border border-slate-200 rounded-md whitespace-nowrap shrink-0"
+                                                >
+                                                  + Item
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    removeAlinea(
+                                                      art.id,
+                                                      inc.id,
+                                                      al.id
+                                                    )
+                                                  }
+                                                  aria-label="Remover alínea"
+                                                  className="p-1 text-slate-400 hover:text-red-600 shrink-0"
+                                                >
+                                                  <Trash2 className="w-3.5 h-3.5" />
+                                                </button>
+                                              </div>
+                                              {showInlineHints && (
+                                                <div className="pl-8">
+                                                  <FieldReviewHints
+                                                    findings={
+                                                      review.byField[
+                                                        `alinea:${art.id}:${inc.id}:${al.id}`
+                                                      ] || []
+                                                    }
+                                                    onApplyFix={
+                                                      handleApplyReviewFix
+                                                    }
+                                                    onIgnore={
+                                                      handleIgnoreFinding
+                                                    }
+                                                  />
+                                                </div>
+                                              )}
                                             </div>
-                                          )}
-                                        </div>
-                                      )}
+
+                                            {alItens.length > 0 && (
+                                              <SortableNormaGroup
+                                                values={alItens.map(
+                                                  (it) => it.id
+                                                )}
+                                                onReorder={(ids) =>
+                                                  handleReorderAlineaItens(
+                                                    art.id,
+                                                    inc.id,
+                                                    al.id,
+                                                    ids
+                                                  )
+                                                }
+                                                className="pl-8 space-y-1.5 border-l border-slate-200"
+                                              >
+                                                {alItens.map((it, itIdx) => {
+                                                  const itSubitens =
+                                                    it.subitens || [];
+                                                  return (
+                                                    <SortableNormaItem
+                                                      key={it.id}
+                                                      value={it.id}
+                                                      canDrag={
+                                                        alItens.length > 1
+                                                      }
+                                                      className="space-y-1 bg-white"
+                                                      draggingClassName="rounded ring-1 ring-slate-300 bg-white px-2 py-1"
+                                                    >
+                                                      {({
+                                                        isDragging:
+                                                          isItDragging,
+                                                        startDrag: startItDrag,
+                                                      }) => (
+                                                        <>
+                                                          <div
+                                                            data-review-field={`item:${art.id}:${inc.id}:${al.id}:${it.id}`}
+                                                            className="space-y-1"
+                                                          >
+                                                            <div className="flex items-start gap-2">
+                                                              {alItens.length >
+                                                                1 && (
+                                                                <div className="pt-0.5">
+                                                                  <SortableDragHandleButton
+                                                                    onPointerDown={
+                                                                      startItDrag
+                                                                    }
+                                                                    isDragging={
+                                                                      isItDragging
+                                                                    }
+                                                                    compact
+                                                                    label={`Arrastar item ${itIdx + 1}.`}
+                                                                  />
+                                                                </div>
+                                                              )}
+                                                              <span className="font-mono text-xs text-slate-500 pt-1.5 w-6 whitespace-nowrap shrink-0 tabular-nums">
+                                                                {itIdx + 1}.
+                                                              </span>
+                                                              <ReviewedTextarea
+                                                                rows={1}
+                                                                value={it.texto}
+                                                                onChange={(e) =>
+                                                                  updateAlineaItem(
+                                                                    art.id,
+                                                                    inc.id,
+                                                                    al.id,
+                                                                    it.id,
+                                                                    e.target
+                                                                      .value
+                                                                  )
+                                                                }
+                                                                placeholder="Texto do item..."
+                                                                findings={
+                                                                  review
+                                                                    .byField[
+                                                                    `item:${art.id}:${inc.id}:${al.id}:${it.id}`
+                                                                  ] || []
+                                                                }
+                                                                highlightEnabled={
+                                                                  highlightReview
+                                                                }
+                                                                {...getFieldMarkProps(
+                                                                  `item:${art.id}:${inc.id}:${al.id}:${it.id}`,
+                                                                  `${artLabel.replace(/\.$/, '')}, inc. ${toRoman(iIdx + 1)}, alínea "${toLetter(alIdx)}", item ${itIdx + 1}`
+                                                                )}
+                                                                onApplyFix={
+                                                                  handleApplyReviewFix
+                                                                }
+                                                                onIgnoreFinding={
+                                                                  handleIgnoreFinding
+                                                                }
+                                                                onAddToDictionary={
+                                                                  addToDictionary
+                                                                }
+                                                                wrapperClassName="flex-1 min-w-0"
+                                                                textStyleClassName="text-xs text-slate-900 leading-relaxed px-2.5 py-1.5"
+                                                                {...nativeFieldProps}
+                                                              />
+                                                              {alItens.length >
+                                                                1 &&
+                                                                renderReorderStepper(
+                                                                  {
+                                                                    canUp:
+                                                                      itIdx > 0,
+                                                                    canDown:
+                                                                      itIdx <
+                                                                      alItens.length -
+                                                                        1,
+                                                                    onUp: () =>
+                                                                      handleMoveAlineaItem(
+                                                                        art.id,
+                                                                        inc.id,
+                                                                        al.id,
+                                                                        itIdx,
+                                                                        'up'
+                                                                      ),
+                                                                    onDown: () =>
+                                                                      handleMoveAlineaItem(
+                                                                        art.id,
+                                                                        inc.id,
+                                                                        al.id,
+                                                                        itIdx,
+                                                                        'down'
+                                                                      ),
+                                                                    upLabel: `Subir item ${itIdx + 1}.`,
+                                                                    downLabel: `Descer item ${itIdx + 1}.`,
+                                                                    groupLabel:
+                                                                      'Reordenar item',
+                                                                    compact: true,
+                                                                  }
+                                                                )}
+                                                              <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                  addItemSubitem(
+                                                                    art.id,
+                                                                    inc.id,
+                                                                    al.id,
+                                                                    it.id
+                                                                  )
+                                                                }
+                                                                className="px-2 py-1 text-xs font-medium text-slate-600 hover:text-slate-900 border border-slate-200 rounded-md whitespace-nowrap shrink-0"
+                                                              >
+                                                                + Subitem
+                                                              </button>
+                                                              <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                  removeAlineaItem(
+                                                                    art.id,
+                                                                    inc.id,
+                                                                    al.id,
+                                                                    it.id
+                                                                  )
+                                                                }
+                                                                aria-label="Remover item"
+                                                                className="p-1 text-slate-400 hover:text-red-600 shrink-0"
+                                                              >
+                                                                <Trash2 className="w-3.5 h-3.5" />
+                                                              </button>
+                                                            </div>
+                                                            {showInlineHints && (
+                                                              <div className="pl-8">
+                                                                <FieldReviewHints
+                                                                  findings={
+                                                                    review
+                                                                      .byField[
+                                                                      `item:${art.id}:${inc.id}:${al.id}:${it.id}`
+                                                                    ] || []
+                                                                  }
+                                                                  onApplyFix={
+                                                                    handleApplyReviewFix
+                                                                  }
+                                                                  onIgnore={
+                                                                    handleIgnoreFinding
+                                                                  }
+                                                                />
+                                                              </div>
+                                                            )}
+                                                          </div>
+
+                                                          {itSubitens.length >
+                                                            0 && (
+                                                            <SortableNormaGroup
+                                                              values={itSubitens.map(
+                                                                (sub) => sub.id
+                                                              )}
+                                                              onReorder={(
+                                                                ids
+                                                              ) =>
+                                                                handleReorderItemSubitens(
+                                                                  art.id,
+                                                                  inc.id,
+                                                                  al.id,
+                                                                  it.id,
+                                                                  ids
+                                                                )
+                                                              }
+                                                              className="pl-8 space-y-1.5 border-l border-slate-200"
+                                                            >
+                                                              {itSubitens.map(
+                                                                (
+                                                                  sub,
+                                                                  subIdx
+                                                                ) => (
+                                                                  <SortableNormaItem
+                                                                    key={sub.id}
+                                                                    value={
+                                                                      sub.id
+                                                                    }
+                                                                    canDrag={
+                                                                      itSubitens.length >
+                                                                      1
+                                                                    }
+                                                                    className="space-y-1 bg-white"
+                                                                    draggingClassName="rounded ring-1 ring-slate-300 bg-white px-2 py-1"
+                                                                  >
+                                                                    {({
+                                                                      isDragging:
+                                                                        isSubDragging,
+                                                                      startDrag:
+                                                                        startSubDrag,
+                                                                    }) => (
+                                                                      <div
+                                                                        data-review-field={`subitem:${art.id}:${inc.id}:${al.id}:${it.id}:${sub.id}`}
+                                                                        className="space-y-1"
+                                                                      >
+                                                                        <div className="flex items-start gap-2">
+                                                                          {itSubitens.length >
+                                                                            1 && (
+                                                                            <div className="pt-0.5">
+                                                                              <SortableDragHandleButton
+                                                                                onPointerDown={
+                                                                                  startSubDrag
+                                                                                }
+                                                                                isDragging={
+                                                                                  isSubDragging
+                                                                                }
+                                                                                compact
+                                                                                label={`Arrastar subitem ${itIdx + 1}.${subIdx + 1}.`}
+                                                                              />
+                                                                            </div>
+                                                                          )}
+                                                                          <span className="font-mono text-xs text-slate-500 pt-1.5 w-8 whitespace-nowrap shrink-0 tabular-nums">
+                                                                            {itIdx +
+                                                                              1}
+                                                                            .
+                                                                            {subIdx +
+                                                                              1}
+                                                                            .
+                                                                          </span>
+                                                                          <ReviewedTextarea
+                                                                            rows={
+                                                                              1
+                                                                            }
+                                                                            value={
+                                                                              sub.texto
+                                                                            }
+                                                                            onChange={(
+                                                                              e
+                                                                            ) =>
+                                                                              updateItemSubitem(
+                                                                                art.id,
+                                                                                inc.id,
+                                                                                al.id,
+                                                                                it.id,
+                                                                                sub.id,
+                                                                                e
+                                                                                  .target
+                                                                                  .value
+                                                                              )
+                                                                            }
+                                                                            placeholder="Texto do subitem..."
+                                                                            findings={
+                                                                              review
+                                                                                .byField[
+                                                                                `subitem:${art.id}:${inc.id}:${al.id}:${it.id}:${sub.id}`
+                                                                              ] ||
+                                                                              []
+                                                                            }
+                                                                            highlightEnabled={
+                                                                              highlightReview
+                                                                            }
+                                                                            {...getFieldMarkProps(
+                                                                              `subitem:${art.id}:${inc.id}:${al.id}:${it.id}:${sub.id}`,
+                                                                              `${artLabel.replace(/\.$/, '')}, inc. ${toRoman(iIdx + 1)}, alínea "${toLetter(alIdx)}", subitem ${itIdx + 1}.${subIdx + 1}`
+                                                                            )}
+                                                                            onApplyFix={
+                                                                              handleApplyReviewFix
+                                                                            }
+                                                                            onIgnoreFinding={
+                                                                              handleIgnoreFinding
+                                                                            }
+                                                                            onAddToDictionary={
+                                                                              addToDictionary
+                                                                            }
+                                                                            wrapperClassName="flex-1 min-w-0"
+                                                                            textStyleClassName="text-xs text-slate-900 leading-relaxed px-2.5 py-1.5"
+                                                                            {...nativeFieldProps}
+                                                                          />
+                                                                          {itSubitens.length >
+                                                                            1 &&
+                                                                            renderReorderStepper(
+                                                                              {
+                                                                                canUp:
+                                                                                  subIdx >
+                                                                                  0,
+                                                                                canDown:
+                                                                                  subIdx <
+                                                                                  itSubitens.length -
+                                                                                    1,
+                                                                                onUp: () =>
+                                                                                  handleMoveItemSubitem(
+                                                                                    art.id,
+                                                                                    inc.id,
+                                                                                    al.id,
+                                                                                    it.id,
+                                                                                    subIdx,
+                                                                                    'up'
+                                                                                  ),
+                                                                                onDown:
+                                                                                  () =>
+                                                                                    handleMoveItemSubitem(
+                                                                                      art.id,
+                                                                                      inc.id,
+                                                                                      al.id,
+                                                                                      it.id,
+                                                                                      subIdx,
+                                                                                      'down'
+                                                                                    ),
+                                                                                upLabel: `Subir subitem ${itIdx + 1}.${subIdx + 1}.`,
+                                                                                downLabel: `Descer subitem ${itIdx + 1}.${subIdx + 1}.`,
+                                                                                groupLabel:
+                                                                                  'Reordenar subitem',
+                                                                                compact:
+                                                                                  true,
+                                                                              }
+                                                                            )}
+                                                                          <button
+                                                                            type="button"
+                                                                            onClick={() =>
+                                                                              removeItemSubitem(
+                                                                                art.id,
+                                                                                inc.id,
+                                                                                al.id,
+                                                                                it.id,
+                                                                                sub.id
+                                                                              )
+                                                                            }
+                                                                            aria-label="Remover subitem"
+                                                                            className="p-1 text-slate-400 hover:text-red-600 shrink-0"
+                                                                          >
+                                                                            <Trash2 className="w-3.5 h-3.5" />
+                                                                          </button>
+                                                                        </div>
+                                                                        {showInlineHints && (
+                                                                          <div className="pl-10">
+                                                                            <FieldReviewHints
+                                                                              findings={
+                                                                                review
+                                                                                  .byField[
+                                                                                  `subitem:${art.id}:${inc.id}:${al.id}:${it.id}:${sub.id}`
+                                                                                ] ||
+                                                                                []
+                                                                              }
+                                                                              onApplyFix={
+                                                                                handleApplyReviewFix
+                                                                              }
+                                                                              onIgnore={
+                                                                                handleIgnoreFinding
+                                                                              }
+                                                                            />
+                                                                          </div>
+                                                                        )}
+                                                                      </div>
+                                                                    )}
+                                                                  </SortableNormaItem>
+                                                                )
+                                                              )}
+                                                            </SortableNormaGroup>
+                                                          )}
+                                                        </>
+                                                      )}
+                                                    </SortableNormaItem>
+                                                  );
+                                                })}
+                                              </SortableNormaGroup>
+                                            )}
+                                          </>
+                                        );
+                                      }}
                                     </SortableNormaItem>
                                   ))}
                                 </SortableNormaGroup>
@@ -4513,135 +5640,597 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                                 {({
                                                   isDragging: isParAlDragging,
                                                   startDrag: startParAlDrag,
-                                                }) => (
-                                                  <div
-                                                    data-review-field={`par_alinea:${art.id}:${par.id}:${inc.id}:${al.id}`}
-                                                    className="space-y-1"
-                                                  >
-                                                    <div className="flex items-start gap-2">
-                                                      {inc.alineas.length > 1 && (
-                                                        <div className="pt-0.5">
-                                                          <SortableDragHandleButton
-                                                            onPointerDown={
-                                                              startParAlDrag
-                                                            }
-                                                            isDragging={
-                                                              isParAlDragging
-                                                            }
-                                                            compact
-                                                            label={`Arrastar alínea ${toLetter(alIdx)})`}
-                                                          />
-                                                        </div>
-                                                      )}
-                                                      <span className="font-mono text-xs text-slate-500 pt-1.5 w-6 whitespace-nowrap shrink-0">
-                                                        {toLetter(alIdx)})
-                                                      </span>
-                                                      <ReviewedTextarea
-                                                        rows={1}
-                                                        value={al.texto}
-                                                        onChange={(e) =>
-                                                          updateParagrafoAlinea(
-                                                            art.id,
-                                                            par.id,
-                                                            inc.id,
-                                                            al.id,
-                                                            e.target.value
-                                                          )
-                                                        }
-                                                        placeholder="Texto da alínea..."
-                                                        findings={
-                                                          review.byField[
-                                                            `par_alinea:${art.id}:${par.id}:${inc.id}:${al.id}`
-                                                          ] || []
-                                                        }
-                                                        highlightEnabled={
-                                                          highlightReview
-                                                        }
-                                                        {...getFieldMarkProps(
-                                                          `par_alinea:${art.id}:${par.id}:${inc.id}:${al.id}`,
-                                                          `${artLabel.replace(/\.$/, '')}, ${formatParagrafoNumero(
-                                                            pIdx,
-                                                            art.paragrafos.length,
-                                                            par.sufixo
-                                                          ).replace(/\.$/, '')}, alínea "${toLetter(alIdx)}"`
-                                                        )}
-                                                        onApplyFix={
-                                                          handleApplyReviewFix
-                                                        }
-                                                        onIgnoreFinding={
-                                                          handleIgnoreFinding
-                                                        }
-                                                        onAddToDictionary={
-                                                          addToDictionary
-                                                        }
-                                                        wrapperClassName="flex-1 min-w-0"
-                                                        textStyleClassName="text-xs text-slate-900 leading-relaxed px-2.5 py-1.5"
-                                                        {...nativeFieldProps}
-                                                      />
-                                                      {inc.alineas.length > 1 &&
-                                                        renderReorderStepper({
-                                                          canUp: alIdx > 0,
-                                                          canDown:
-                                                            alIdx <
-                                                            inc.alineas.length -
-                                                              1,
-                                                          onUp: () =>
-                                                            handleMoveParagrafoAlinea(
-                                                              art.id,
-                                                              par.id,
-                                                              inc.id,
-                                                              alIdx,
-                                                              'up'
-                                                            ),
-                                                          onDown: () =>
-                                                            handleMoveParagrafoAlinea(
-                                                              art.id,
-                                                              par.id,
-                                                              inc.id,
-                                                              alIdx,
-                                                              'down'
-                                                            ),
-                                                          upLabel: `Subir alínea ${toLetter(alIdx)})`,
-                                                          downLabel: `Descer alínea ${toLetter(alIdx)})`,
-                                                          groupLabel:
-                                                            'Reordenar alínea do parágrafo',
-                                                          compact: true,
-                                                        })}
-                                                      <button
-                                                        type="button"
-                                                        onClick={() =>
-                                                          removeParagrafoAlinea(
-                                                            art.id,
-                                                            par.id,
-                                                            inc.id,
-                                                            al.id
-                                                          )
-                                                        }
-                                                        aria-label="Remover alínea do parágrafo"
-                                                        className="p-1 text-slate-400 hover:text-red-600 shrink-0"
+                                                }) => {
+                                                  const alItens = al.itens || [];
+                                                  return (
+                                                    <>
+                                                      <div
+                                                        data-review-field={`par_alinea:${art.id}:${par.id}:${inc.id}:${al.id}`}
+                                                        className="space-y-1"
                                                       >
-                                                        <Trash2 className="w-3.5 h-3.5" />
-                                                      </button>
-                                                    </div>
-                                                    {showInlineHints && (
-                                                      <div className="pl-8">
-                                                        <FieldReviewHints
-                                                          findings={
-                                                            review.byField[
-                                                              `par_alinea:${art.id}:${par.id}:${inc.id}:${al.id}`
-                                                            ] || []
-                                                          }
-                                                          onApplyFix={
-                                                            handleApplyReviewFix
-                                                          }
-                                                          onIgnore={
-                                                            handleIgnoreFinding
-                                                          }
-                                                        />
+                                                        <div className="flex items-start gap-2">
+                                                          {inc.alineas.length >
+                                                            1 && (
+                                                            <div className="pt-0.5">
+                                                              <SortableDragHandleButton
+                                                                onPointerDown={
+                                                                  startParAlDrag
+                                                                }
+                                                                isDragging={
+                                                                  isParAlDragging
+                                                                }
+                                                                compact
+                                                                label={`Arrastar alínea ${toLetter(alIdx)})`}
+                                                              />
+                                                            </div>
+                                                          )}
+                                                          <span className="font-mono text-xs text-slate-500 pt-1.5 w-6 whitespace-nowrap shrink-0">
+                                                            {toLetter(alIdx)})
+                                                          </span>
+                                                          <ReviewedTextarea
+                                                            rows={1}
+                                                            value={al.texto}
+                                                            onChange={(e) =>
+                                                              updateParagrafoAlinea(
+                                                                art.id,
+                                                                par.id,
+                                                                inc.id,
+                                                                al.id,
+                                                                e.target.value
+                                                              )
+                                                            }
+                                                            placeholder="Texto da alínea..."
+                                                            findings={
+                                                              review.byField[
+                                                                `par_alinea:${art.id}:${par.id}:${inc.id}:${al.id}`
+                                                              ] || []
+                                                            }
+                                                            highlightEnabled={
+                                                              highlightReview
+                                                            }
+                                                            {...getFieldMarkProps(
+                                                              `par_alinea:${art.id}:${par.id}:${inc.id}:${al.id}`,
+                                                              `${artLabel.replace(/\.$/, '')}, ${formatParagrafoNumero(
+                                                                pIdx,
+                                                                art.paragrafos
+                                                                  .length,
+                                                                par.sufixo
+                                                              ).replace(/\.$/, '')}, alínea "${toLetter(alIdx)}"`
+                                                            )}
+                                                            onApplyFix={
+                                                              handleApplyReviewFix
+                                                            }
+                                                            onIgnoreFinding={
+                                                              handleIgnoreFinding
+                                                            }
+                                                            onAddToDictionary={
+                                                              addToDictionary
+                                                            }
+                                                            wrapperClassName="flex-1 min-w-0"
+                                                            textStyleClassName="text-xs text-slate-900 leading-relaxed px-2.5 py-1.5"
+                                                            {...nativeFieldProps}
+                                                          />
+                                                          {inc.alineas.length >
+                                                            1 &&
+                                                            renderReorderStepper(
+                                                              {
+                                                                canUp:
+                                                                  alIdx > 0,
+                                                                canDown:
+                                                                  alIdx <
+                                                                  inc.alineas
+                                                                    .length -
+                                                                    1,
+                                                                onUp: () =>
+                                                                  handleMoveParagrafoAlinea(
+                                                                    art.id,
+                                                                    par.id,
+                                                                    inc.id,
+                                                                    alIdx,
+                                                                    'up'
+                                                                  ),
+                                                                onDown: () =>
+                                                                  handleMoveParagrafoAlinea(
+                                                                    art.id,
+                                                                    par.id,
+                                                                    inc.id,
+                                                                    alIdx,
+                                                                    'down'
+                                                                  ),
+                                                                upLabel: `Subir alínea ${toLetter(alIdx)})`,
+                                                                downLabel: `Descer alínea ${toLetter(alIdx)})`,
+                                                                groupLabel:
+                                                                  'Reordenar alínea do parágrafo',
+                                                                compact: true,
+                                                              }
+                                                            )}
+                                                          <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                              addParagrafoAlineaItem(
+                                                                art.id,
+                                                                par.id,
+                                                                inc.id,
+                                                                al.id
+                                                              )
+                                                            }
+                                                            className="px-2 py-1 text-xs font-medium text-slate-600 hover:text-slate-900 border border-slate-200 rounded-md whitespace-nowrap shrink-0"
+                                                          >
+                                                            + Item
+                                                          </button>
+                                                          <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                              removeParagrafoAlinea(
+                                                                art.id,
+                                                                par.id,
+                                                                inc.id,
+                                                                al.id
+                                                              )
+                                                            }
+                                                            aria-label="Remover alínea do parágrafo"
+                                                            className="p-1 text-slate-400 hover:text-red-600 shrink-0"
+                                                          >
+                                                            <Trash2 className="w-3.5 h-3.5" />
+                                                          </button>
+                                                        </div>
+                                                        {showInlineHints && (
+                                                          <div className="pl-8">
+                                                            <FieldReviewHints
+                                                              findings={
+                                                                review.byField[
+                                                                  `par_alinea:${art.id}:${par.id}:${inc.id}:${al.id}`
+                                                                ] || []
+                                                              }
+                                                              onApplyFix={
+                                                                handleApplyReviewFix
+                                                              }
+                                                              onIgnore={
+                                                                handleIgnoreFinding
+                                                              }
+                                                            />
+                                                          </div>
+                                                        )}
                                                       </div>
-                                                    )}
-                                                  </div>
-                                                )}
+
+                                                      {alItens.length > 0 && (
+                                                        <SortableNormaGroup
+                                                          values={alItens.map(
+                                                            (it) => it.id
+                                                          )}
+                                                          onReorder={(ids) =>
+                                                            handleReorderParagrafoAlineaItens(
+                                                              art.id,
+                                                              par.id,
+                                                              inc.id,
+                                                              al.id,
+                                                              ids
+                                                            )
+                                                          }
+                                                          className="pl-8 space-y-1.5 border-l border-slate-200"
+                                                        >
+                                                          {alItens.map(
+                                                            (it, itIdx) => {
+                                                              const itSubitens =
+                                                                it.subitens ||
+                                                                [];
+                                                              return (
+                                                                <SortableNormaItem
+                                                                  key={it.id}
+                                                                  value={it.id}
+                                                                  canDrag={
+                                                                    alItens.length >
+                                                                    1
+                                                                  }
+                                                                  className="space-y-1 bg-white"
+                                                                  draggingClassName="rounded ring-1 ring-slate-300 bg-white px-2 py-1"
+                                                                >
+                                                                  {({
+                                                                    isDragging:
+                                                                      isParItDragging,
+                                                                    startDrag:
+                                                                      startParItDrag,
+                                                                  }) => (
+                                                                    <>
+                                                                      <div
+                                                                        data-review-field={`par_item:${art.id}:${par.id}:${inc.id}:${al.id}:${it.id}`}
+                                                                        className="space-y-1"
+                                                                      >
+                                                                        <div className="flex items-start gap-2">
+                                                                          {alItens.length >
+                                                                            1 && (
+                                                                            <div className="pt-0.5">
+                                                                              <SortableDragHandleButton
+                                                                                onPointerDown={
+                                                                                  startParItDrag
+                                                                                }
+                                                                                isDragging={
+                                                                                  isParItDragging
+                                                                                }
+                                                                                compact
+                                                                                label={`Arrastar item ${itIdx + 1}.`}
+                                                                              />
+                                                                            </div>
+                                                                          )}
+                                                                          <span className="font-mono text-xs text-slate-500 pt-1.5 w-6 whitespace-nowrap shrink-0 tabular-nums">
+                                                                            {itIdx +
+                                                                              1}
+                                                                            .
+                                                                          </span>
+                                                                          <ReviewedTextarea
+                                                                            rows={
+                                                                              1
+                                                                            }
+                                                                            value={
+                                                                              it.texto
+                                                                            }
+                                                                            onChange={(
+                                                                              e
+                                                                            ) =>
+                                                                              updateParagrafoAlineaItem(
+                                                                                art.id,
+                                                                                par.id,
+                                                                                inc.id,
+                                                                                al.id,
+                                                                                it.id,
+                                                                                e
+                                                                                  .target
+                                                                                  .value
+                                                                              )
+                                                                            }
+                                                                            placeholder="Texto do item..."
+                                                                            findings={
+                                                                              review
+                                                                                .byField[
+                                                                                `par_item:${art.id}:${par.id}:${inc.id}:${al.id}:${it.id}`
+                                                                              ] ||
+                                                                              []
+                                                                            }
+                                                                            highlightEnabled={
+                                                                              highlightReview
+                                                                            }
+                                                                            {...getFieldMarkProps(
+                                                                              `par_item:${art.id}:${par.id}:${inc.id}:${al.id}:${it.id}`,
+                                                                              `${artLabel.replace(/\.$/, '')}, ${formatParagrafoNumero(
+                                                                                pIdx,
+                                                                                art
+                                                                                  .paragrafos
+                                                                                  .length,
+                                                                                par.sufixo
+                                                                              ).replace(/\.$/, '')}, alínea "${toLetter(alIdx)}", item ${itIdx + 1}`
+                                                                            )}
+                                                                            onApplyFix={
+                                                                              handleApplyReviewFix
+                                                                            }
+                                                                            onIgnoreFinding={
+                                                                              handleIgnoreFinding
+                                                                            }
+                                                                            onAddToDictionary={
+                                                                              addToDictionary
+                                                                            }
+                                                                            wrapperClassName="flex-1 min-w-0"
+                                                                            textStyleClassName="text-xs text-slate-900 leading-relaxed px-2.5 py-1.5"
+                                                                            {...nativeFieldProps}
+                                                                          />
+                                                                          {alItens.length >
+                                                                            1 &&
+                                                                            renderReorderStepper(
+                                                                              {
+                                                                                canUp:
+                                                                                  itIdx >
+                                                                                  0,
+                                                                                canDown:
+                                                                                  itIdx <
+                                                                                  alItens.length -
+                                                                                    1,
+                                                                                onUp: () =>
+                                                                                  handleMoveParagrafoAlineaItem(
+                                                                                    art.id,
+                                                                                    par.id,
+                                                                                    inc.id,
+                                                                                    al.id,
+                                                                                    itIdx,
+                                                                                    'up'
+                                                                                  ),
+                                                                                onDown:
+                                                                                  () =>
+                                                                                    handleMoveParagrafoAlineaItem(
+                                                                                      art.id,
+                                                                                      par.id,
+                                                                                      inc.id,
+                                                                                      al.id,
+                                                                                      itIdx,
+                                                                                      'down'
+                                                                                    ),
+                                                                                upLabel: `Subir item ${itIdx + 1}.`,
+                                                                                downLabel: `Descer item ${itIdx + 1}.`,
+                                                                                groupLabel:
+                                                                                  'Reordenar item da alínea do parágrafo',
+                                                                                compact:
+                                                                                  true,
+                                                                              }
+                                                                            )}
+                                                                          <button
+                                                                            type="button"
+                                                                            onClick={() =>
+                                                                              addParagrafoItemSubitem(
+                                                                                art.id,
+                                                                                par.id,
+                                                                                inc.id,
+                                                                                al.id,
+                                                                                it.id
+                                                                              )
+                                                                            }
+                                                                            className="px-2 py-1 text-xs font-medium text-slate-600 hover:text-slate-900 border border-slate-200 rounded-md whitespace-nowrap shrink-0"
+                                                                          >
+                                                                            +
+                                                                            Subitem
+                                                                          </button>
+                                                                          <button
+                                                                            type="button"
+                                                                            onClick={() =>
+                                                                              removeParagrafoAlineaItem(
+                                                                                art.id,
+                                                                                par.id,
+                                                                                inc.id,
+                                                                                al.id,
+                                                                                it.id
+                                                                              )
+                                                                            }
+                                                                            aria-label="Remover item da alínea do parágrafo"
+                                                                            className="p-1 text-slate-400 hover:text-red-600 shrink-0"
+                                                                          >
+                                                                            <Trash2 className="w-3.5 h-3.5" />
+                                                                          </button>
+                                                                        </div>
+                                                                        {showInlineHints && (
+                                                                          <div className="pl-8">
+                                                                            <FieldReviewHints
+                                                                              findings={
+                                                                                review
+                                                                                  .byField[
+                                                                                  `par_item:${art.id}:${par.id}:${inc.id}:${al.id}:${it.id}`
+                                                                                ] ||
+                                                                                []
+                                                                              }
+                                                                              onApplyFix={
+                                                                                handleApplyReviewFix
+                                                                              }
+                                                                              onIgnore={
+                                                                                handleIgnoreFinding
+                                                                              }
+                                                                            />
+                                                                          </div>
+                                                                        )}
+                                                                      </div>
+
+                                                                      {itSubitens.length >
+                                                                        0 && (
+                                                                        <SortableNormaGroup
+                                                                          values={itSubitens.map(
+                                                                            (
+                                                                              sub
+                                                                            ) =>
+                                                                              sub.id
+                                                                          )}
+                                                                          onReorder={(
+                                                                            ids
+                                                                          ) =>
+                                                                            handleReorderParagrafoItemSubitens(
+                                                                              art.id,
+                                                                              par.id,
+                                                                              inc.id,
+                                                                              al.id,
+                                                                              it.id,
+                                                                              ids
+                                                                            )
+                                                                          }
+                                                                          className="pl-8 space-y-1.5 border-l border-slate-200"
+                                                                        >
+                                                                          {itSubitens.map(
+                                                                            (
+                                                                              sub,
+                                                                              subIdx
+                                                                            ) => (
+                                                                              <SortableNormaItem
+                                                                                key={
+                                                                                  sub.id
+                                                                                }
+                                                                                value={
+                                                                                  sub.id
+                                                                                }
+                                                                                canDrag={
+                                                                                  itSubitens.length >
+                                                                                  1
+                                                                                }
+                                                                                className="space-y-1 bg-white"
+                                                                                draggingClassName="rounded ring-1 ring-slate-300 bg-white px-2 py-1"
+                                                                              >
+                                                                                {({
+                                                                                  isDragging:
+                                                                                    isParSubDragging,
+                                                                                  startDrag:
+                                                                                    startParSubDrag,
+                                                                                }) => (
+                                                                                  <div
+                                                                                    data-review-field={`par_subitem:${art.id}:${par.id}:${inc.id}:${al.id}:${it.id}:${sub.id}`}
+                                                                                    className="space-y-1"
+                                                                                  >
+                                                                                    <div className="flex items-start gap-2">
+                                                                                      {itSubitens.length >
+                                                                                        1 && (
+                                                                                        <div className="pt-0.5">
+                                                                                          <SortableDragHandleButton
+                                                                                            onPointerDown={
+                                                                                              startParSubDrag
+                                                                                            }
+                                                                                            isDragging={
+                                                                                              isParSubDragging
+                                                                                            }
+                                                                                            compact
+                                                                                            label={`Arrastar subitem ${itIdx + 1}.${subIdx + 1}.`}
+                                                                                          />
+                                                                                        </div>
+                                                                                      )}
+                                                                                      <span className="font-mono text-xs text-slate-500 pt-1.5 w-8 whitespace-nowrap shrink-0 tabular-nums">
+                                                                                        {itIdx +
+                                                                                          1}
+                                                                                        .
+                                                                                        {subIdx +
+                                                                                          1}
+                                                                                        .
+                                                                                      </span>
+                                                                                      <ReviewedTextarea
+                                                                                        rows={
+                                                                                          1
+                                                                                        }
+                                                                                        value={
+                                                                                          sub.texto
+                                                                                        }
+                                                                                        onChange={(
+                                                                                          e
+                                                                                        ) =>
+                                                                                          updateParagrafoItemSubitem(
+                                                                                            art.id,
+                                                                                            par.id,
+                                                                                            inc.id,
+                                                                                            al.id,
+                                                                                            it.id,
+                                                                                            sub.id,
+                                                                                            e
+                                                                                              .target
+                                                                                              .value
+                                                                                          )
+                                                                                        }
+                                                                                        placeholder="Texto do subitem..."
+                                                                                        findings={
+                                                                                          review
+                                                                                            .byField[
+                                                                                            `par_subitem:${art.id}:${par.id}:${inc.id}:${al.id}:${it.id}:${sub.id}`
+                                                                                          ] ||
+                                                                                          []
+                                                                                        }
+                                                                                        highlightEnabled={
+                                                                                          highlightReview
+                                                                                        }
+                                                                                        {...getFieldMarkProps(
+                                                                                          `par_subitem:${art.id}:${par.id}:${inc.id}:${al.id}:${it.id}:${sub.id}`,
+                                                                                          `${artLabel.replace(/\.$/, '')}, ${formatParagrafoNumero(
+                                                                                            pIdx,
+                                                                                            art
+                                                                                              .paragrafos
+                                                                                              .length,
+                                                                                            par.sufixo
+                                                                                          ).replace(/\.$/, '')}, alínea "${toLetter(alIdx)}", subitem ${itIdx + 1}.${subIdx + 1}`
+                                                                                        )}
+                                                                                        onApplyFix={
+                                                                                          handleApplyReviewFix
+                                                                                        }
+                                                                                        onIgnoreFinding={
+                                                                                          handleIgnoreFinding
+                                                                                        }
+                                                                                        onAddToDictionary={
+                                                                                          addToDictionary
+                                                                                        }
+                                                                                        wrapperClassName="flex-1 min-w-0"
+                                                                                        textStyleClassName="text-xs text-slate-900 leading-relaxed px-2.5 py-1.5"
+                                                                                        {...nativeFieldProps}
+                                                                                      />
+                                                                                      {itSubitens.length >
+                                                                                        1 &&
+                                                                                        renderReorderStepper(
+                                                                                          {
+                                                                                            canUp:
+                                                                                              subIdx >
+                                                                                              0,
+                                                                                            canDown:
+                                                                                              subIdx <
+                                                                                              itSubitens.length -
+                                                                                                1,
+                                                                                            onUp: () =>
+                                                                                              handleMoveParagrafoItemSubitem(
+                                                                                                art.id,
+                                                                                                par.id,
+                                                                                                inc.id,
+                                                                                                al.id,
+                                                                                                it.id,
+                                                                                                subIdx,
+                                                                                                'up'
+                                                                                              ),
+                                                                                            onDown:
+                                                                                              () =>
+                                                                                                handleMoveParagrafoItemSubitem(
+                                                                                                  art.id,
+                                                                                                  par.id,
+                                                                                                  inc.id,
+                                                                                                  al.id,
+                                                                                                  it.id,
+                                                                                                  subIdx,
+                                                                                                  'down'
+                                                                                                ),
+                                                                                            upLabel: `Subir subitem ${itIdx + 1}.${subIdx + 1}.`,
+                                                                                            downLabel: `Descer subitem ${itIdx + 1}.${subIdx + 1}.`,
+                                                                                            groupLabel:
+                                                                                              'Reordenar subitem do item',
+                                                                                            compact:
+                                                                                              true,
+                                                                                          }
+                                                                                        )}
+                                                                                      <button
+                                                                                        type="button"
+                                                                                        onClick={() =>
+                                                                                          removeParagrafoItemSubitem(
+                                                                                            art.id,
+                                                                                            par.id,
+                                                                                            inc.id,
+                                                                                            al.id,
+                                                                                            it.id,
+                                                                                            sub.id
+                                                                                          )
+                                                                                        }
+                                                                                        aria-label="Remover subitem do item"
+                                                                                        className="p-1 text-slate-400 hover:text-red-600 shrink-0"
+                                                                                      >
+                                                                                        <Trash2 className="w-3.5 h-3.5" />
+                                                                                      </button>
+                                                                                    </div>
+                                                                                    {showInlineHints && (
+                                                                                      <div className="pl-10">
+                                                                                        <FieldReviewHints
+                                                                                          findings={
+                                                                                            review
+                                                                                              .byField[
+                                                                                              `par_subitem:${art.id}:${par.id}:${inc.id}:${al.id}:${it.id}:${sub.id}`
+                                                                                            ] ||
+                                                                                            []
+                                                                                          }
+                                                                                          onApplyFix={
+                                                                                            handleApplyReviewFix
+                                                                                          }
+                                                                                          onIgnore={
+                                                                                            handleIgnoreFinding
+                                                                                          }
+                                                                                        />
+                                                                                      </div>
+                                                                                    )}
+                                                                                  </div>
+                                                                                )}
+                                                                              </SortableNormaItem>
+                                                                            )
+                                                                          )}
+                                                                        </SortableNormaGroup>
+                                                                      )}
+                                                                    </>
+                                                                  )}
+                                                                </SortableNormaItem>
+                                                              );
+                                                            }
+                                                          )}
+                                                        </SortableNormaGroup>
+                                                      )}
+                                                    </>
+                                                  );
+                                                }}
                                               </SortableNormaItem>
                                             ))}
                                           </SortableNormaGroup>
@@ -5970,8 +7559,13 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                         {inc.alineas.map((al, alIdx) => {
                                           const isLastAl =
                                             alIdx === inc.alineas.length - 1;
-                                          const alSep =
-                                            isLastAl && isLastInc ? '.' : ';';
+                                          const alItens = al.itens || [];
+                                          const hasItens = alItens.length > 0;
+                                          const alSep = hasItens
+                                            ? ':'
+                                            : isLastAl && isLastInc
+                                              ? '.'
+                                              : ';';
                                           const leadAl =
                                             al.texto.length -
                                             al.texto.trimStart().length;
@@ -5979,28 +7573,136 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                             .trim()
                                             .replace(/[.;:]+$/, '')}${alSep}`;
                                           return (
-                                            <p
+                                            <div
                                               key={al.id}
-                                              className="pl-12 whitespace-pre-line"
+                                              className="space-y-1"
                                             >
-                                              •{' '}
-                                              <HighlightedLegalText
-                                                displayText={dispAl}
-                                                baseOffset={leadAl}
-                                                findings={
-                                                  previewFindingsByField[
-                                                    `alinea:${art.id}:${inc.id}:${al.id}`
-                                                  ] || []
-                                                }
-                                                enabled={highlightReview}
-                                                selectedFindingId={
-                                                  selectedFindingId
-                                                }
-                                                onSelectFinding={(f) =>
-                                                  setSelectedFindingId(f.id)
-                                                }
-                                              />
-                                            </p>
+                                              <p className="pl-12 whitespace-pre-line">
+                                                •{' '}
+                                                <HighlightedLegalText
+                                                  displayText={dispAl}
+                                                  baseOffset={leadAl}
+                                                  findings={
+                                                    previewFindingsByField[
+                                                      `alinea:${art.id}:${inc.id}:${al.id}`
+                                                    ] || []
+                                                  }
+                                                  enabled={highlightReview}
+                                                  selectedFindingId={
+                                                    selectedFindingId
+                                                  }
+                                                  onSelectFinding={(f) =>
+                                                    setSelectedFindingId(f.id)
+                                                  }
+                                                />
+                                              </p>
+                                              {alItens.map((it, itIdx) => {
+                                                const isLastIt =
+                                                  itIdx === alItens.length - 1;
+                                                const itSubs = it.subitens || [];
+                                                const hasSubs =
+                                                  itSubs.length > 0;
+                                                const itSep = hasSubs
+                                                  ? ':'
+                                                  : isLastIt &&
+                                                      isLastAl &&
+                                                      isLastInc
+                                                    ? '.'
+                                                    : ';';
+                                                const leadIt =
+                                                  it.texto.length -
+                                                  it.texto.trimStart().length;
+                                                const dispIt = `${it.texto
+                                                  .trim()
+                                                  .replace(/[.;:]+$/, '')}${itSep}`;
+                                                return (
+                                                  <div
+                                                    key={it.id}
+                                                    className="space-y-1"
+                                                  >
+                                                    <p className="pl-16 whitespace-pre-line">
+                                                      {itIdx + 1}.{' '}
+                                                      <HighlightedLegalText
+                                                        displayText={dispIt}
+                                                        baseOffset={leadIt}
+                                                        findings={
+                                                          previewFindingsByField[
+                                                            `item:${art.id}:${inc.id}:${al.id}:${it.id}`
+                                                          ] || []
+                                                        }
+                                                        enabled={
+                                                          highlightReview
+                                                        }
+                                                        selectedFindingId={
+                                                          selectedFindingId
+                                                        }
+                                                        onSelectFinding={(f) =>
+                                                          setSelectedFindingId(
+                                                            f.id
+                                                          )
+                                                        }
+                                                      />
+                                                    </p>
+                                                    {itSubs.map(
+                                                      (sub, subIdx) => {
+                                                        const isLastSub =
+                                                          subIdx ===
+                                                          itSubs.length - 1;
+                                                        const subSep =
+                                                          isLastSub &&
+                                                          isLastIt &&
+                                                          isLastAl &&
+                                                          isLastInc
+                                                            ? '.'
+                                                            : ';';
+                                                        const leadSub =
+                                                          sub.texto.length -
+                                                          sub.texto.trimStart()
+                                                            .length;
+                                                        const dispSub = `${sub.texto
+                                                          .trim()
+                                                          .replace(/[.;:]+$/, '')}${subSep}`;
+                                                        return (
+                                                          <p
+                                                            key={sub.id}
+                                                            className="pl-20 whitespace-pre-line"
+                                                          >
+                                                            {itIdx + 1}.
+                                                            {subIdx + 1}.{' '}
+                                                            <HighlightedLegalText
+                                                              displayText={
+                                                                dispSub
+                                                              }
+                                                              baseOffset={
+                                                                leadSub
+                                                              }
+                                                              findings={
+                                                                previewFindingsByField[
+                                                                  `subitem:${art.id}:${inc.id}:${al.id}:${it.id}:${sub.id}`
+                                                                ] || []
+                                                              }
+                                                              enabled={
+                                                                highlightReview
+                                                              }
+                                                              selectedFindingId={
+                                                                selectedFindingId
+                                                              }
+                                                              onSelectFinding={(
+                                                                f
+                                                              ) =>
+                                                                setSelectedFindingId(
+                                                                  f.id
+                                                                )
+                                                              }
+                                                            />
+                                                          </p>
+                                                        );
+                                                      }
+                                                    )}
+                                                  </div>
+                                                );
+                                              })}
+                                            </div>
                                           );
                                         })}
                                       </div>
@@ -6096,8 +7798,12 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                                 const isLastAl =
                                                   alIdx ===
                                                   inc.alineas.length - 1;
-                                                const alSep =
-                                                  isLastAl && isLastInc
+                                                const alItens = al.itens || [];
+                                                const hasItens =
+                                                  alItens.length > 0;
+                                                const alSep = hasItens
+                                                  ? ':'
+                                                  : isLastAl && isLastInc
                                                     ? '.'
                                                     : ';';
                                                 const leadAl =
@@ -6107,30 +7813,154 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                                   .trim()
                                                   .replace(/[.;:]+$/, '')}${alSep}`;
                                                 return (
-                                                  <p
+                                                  <div
                                                     key={al.id}
-                                                    className="pl-12 whitespace-pre-line"
+                                                    className="space-y-1"
                                                   >
-                                                    •{' '}
-                                                    <HighlightedLegalText
-                                                      displayText={dispAl}
-                                                      baseOffset={leadAl}
-                                                      findings={
-                                                        previewFindingsByField[
-                                                          `par_alinea:${art.id}:${par.id}:${inc.id}:${al.id}`
-                                                        ] || []
+                                                    <p className="pl-12 whitespace-pre-line">
+                                                      •{' '}
+                                                      <HighlightedLegalText
+                                                        displayText={dispAl}
+                                                        baseOffset={leadAl}
+                                                        findings={
+                                                          previewFindingsByField[
+                                                            `par_alinea:${art.id}:${par.id}:${inc.id}:${al.id}`
+                                                          ] || []
+                                                        }
+                                                        enabled={
+                                                          highlightReview
+                                                        }
+                                                        selectedFindingId={
+                                                          selectedFindingId
+                                                        }
+                                                        onSelectFinding={(f) =>
+                                                          setSelectedFindingId(
+                                                            f.id
+                                                          )
+                                                        }
+                                                      />
+                                                    </p>
+                                                    {alItens.map(
+                                                      (it, itIdx) => {
+                                                        const isLastIt =
+                                                          itIdx ===
+                                                          alItens.length - 1;
+                                                        const itSubs =
+                                                          it.subitens || [];
+                                                        const hasSubs =
+                                                          itSubs.length > 0;
+                                                        const itSep = hasSubs
+                                                          ? ':'
+                                                          : isLastIt &&
+                                                              isLastAl &&
+                                                              isLastInc
+                                                            ? '.'
+                                                            : ';';
+                                                        const leadIt =
+                                                          it.texto.length -
+                                                          it.texto.trimStart()
+                                                            .length;
+                                                        const dispIt = `${it.texto
+                                                          .trim()
+                                                          .replace(/[.;:]+$/, '')}${itSep}`;
+                                                        return (
+                                                          <div
+                                                            key={it.id}
+                                                            className="space-y-1"
+                                                          >
+                                                            <p className="pl-16 whitespace-pre-line">
+                                                              {itIdx + 1}.{' '}
+                                                              <HighlightedLegalText
+                                                                displayText={
+                                                                  dispIt
+                                                                }
+                                                                baseOffset={
+                                                                  leadIt
+                                                                }
+                                                                findings={
+                                                                  previewFindingsByField[
+                                                                    `par_item:${art.id}:${par.id}:${inc.id}:${al.id}:${it.id}`
+                                                                  ] || []
+                                                                }
+                                                                enabled={
+                                                                  highlightReview
+                                                                }
+                                                                selectedFindingId={
+                                                                  selectedFindingId
+                                                                }
+                                                                onSelectFinding={(
+                                                                  f
+                                                                ) =>
+                                                                  setSelectedFindingId(
+                                                                    f.id
+                                                                  )
+                                                                }
+                                                              />
+                                                            </p>
+                                                            {itSubs.map(
+                                                              (sub, subIdx) => {
+                                                                const isLastSub =
+                                                                  subIdx ===
+                                                                  itSubs.length -
+                                                                    1;
+                                                                const subSep =
+                                                                  isLastSub &&
+                                                                  isLastIt &&
+                                                                  isLastAl &&
+                                                                  isLastInc
+                                                                    ? '.'
+                                                                    : ';';
+                                                                const leadSub =
+                                                                  sub.texto
+                                                                    .length -
+                                                                  sub.texto.trimStart()
+                                                                    .length;
+                                                                const dispSub = `${sub.texto
+                                                                  .trim()
+                                                                  .replace(/[.;:]+$/, '')}${subSep}`;
+                                                                return (
+                                                                  <p
+                                                                    key={sub.id}
+                                                                    className="pl-20 whitespace-pre-line"
+                                                                  >
+                                                                    {itIdx + 1}.
+                                                                    {subIdx + 1}
+                                                                    .{' '}
+                                                                    <HighlightedLegalText
+                                                                      displayText={
+                                                                        dispSub
+                                                                      }
+                                                                      baseOffset={
+                                                                        leadSub
+                                                                      }
+                                                                      findings={
+                                                                        previewFindingsByField[
+                                                                          `par_subitem:${art.id}:${par.id}:${inc.id}:${al.id}:${it.id}:${sub.id}`
+                                                                        ] || []
+                                                                      }
+                                                                      enabled={
+                                                                        highlightReview
+                                                                      }
+                                                                      selectedFindingId={
+                                                                        selectedFindingId
+                                                                      }
+                                                                      onSelectFinding={(
+                                                                        f
+                                                                      ) =>
+                                                                        setSelectedFindingId(
+                                                                          f.id
+                                                                        )
+                                                                      }
+                                                                    />
+                                                                  </p>
+                                                                );
+                                                              }
+                                                            )}
+                                                          </div>
+                                                        );
                                                       }
-                                                      enabled={highlightReview}
-                                                      selectedFindingId={
-                                                        selectedFindingId
-                                                      }
-                                                      onSelectFinding={(f) =>
-                                                        setSelectedFindingId(
-                                                          f.id
-                                                        )
-                                                      }
-                                                    />
-                                                  </p>
+                                                    )}
+                                                  </div>
                                                 );
                                               })}
                                             </div>
@@ -6581,8 +8411,13 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                 {inc.alineas.map((al, alIdx) => {
                                   const isLastAl =
                                     alIdx === inc.alineas.length - 1;
-                                  const alSep =
-                                    isLastAl && isLastInc ? '.' : ';';
+                                  const alItens = al.itens || [];
+                                  const hasItens = alItens.length > 0;
+                                  const alSep = hasItens
+                                    ? ':'
+                                    : isLastAl && isLastInc
+                                      ? '.'
+                                      : ';';
                                   const leadAl =
                                     al.texto.length -
                                     al.texto.trimStart().length;
@@ -6590,26 +8425,109 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                     .trim()
                                     .replace(/[.;:]+$/, '')}${alSep}`;
                                   return (
-                                    <p
-                                      key={al.id}
-                                      className="pl-14 whitespace-pre-line"
-                                    >
-                                      {toLetter(alIdx)}){' '}
-                                      <HighlightedLegalText
-                                        displayText={dispAl}
-                                        baseOffset={leadAl}
-                                        findings={
-                                          previewFindingsByField[
-                                            `alinea:${art.id}:${inc.id}:${al.id}`
-                                          ] || []
-                                        }
-                                        enabled={highlightReview}
-                                        selectedFindingId={selectedFindingId}
-                                        onSelectFinding={(f) =>
-                                          setSelectedFindingId(f.id)
-                                        }
-                                      />
-                                    </p>
+                                    <div key={al.id} className="space-y-1">
+                                      <p className="pl-14 whitespace-pre-line">
+                                        {toLetter(alIdx)}){' '}
+                                        <HighlightedLegalText
+                                          displayText={dispAl}
+                                          baseOffset={leadAl}
+                                          findings={
+                                            previewFindingsByField[
+                                              `alinea:${art.id}:${inc.id}:${al.id}`
+                                            ] || []
+                                          }
+                                          enabled={highlightReview}
+                                          selectedFindingId={selectedFindingId}
+                                          onSelectFinding={(f) =>
+                                            setSelectedFindingId(f.id)
+                                          }
+                                        />
+                                      </p>
+                                      {alItens.map((it, itIdx) => {
+                                        const isLastIt =
+                                          itIdx === alItens.length - 1;
+                                        const itSubs = it.subitens || [];
+                                        const hasSubs = itSubs.length > 0;
+                                        const itSep = hasSubs
+                                          ? ':'
+                                          : isLastIt && isLastAl && isLastInc
+                                            ? '.'
+                                            : ';';
+                                        const leadIt =
+                                          it.texto.length -
+                                          it.texto.trimStart().length;
+                                        const dispIt = `${it.texto
+                                          .trim()
+                                          .replace(/[.;:]+$/, '')}${itSep}`;
+                                        return (
+                                          <div
+                                            key={it.id}
+                                            className="space-y-1"
+                                          >
+                                            <p className="pl-20 whitespace-pre-line">
+                                              {itIdx + 1}.{' '}
+                                              <HighlightedLegalText
+                                                displayText={dispIt}
+                                                baseOffset={leadIt}
+                                                findings={
+                                                  previewFindingsByField[
+                                                    `item:${art.id}:${inc.id}:${al.id}:${it.id}`
+                                                  ] || []
+                                                }
+                                                enabled={highlightReview}
+                                                selectedFindingId={
+                                                  selectedFindingId
+                                                }
+                                                onSelectFinding={(f) =>
+                                                  setSelectedFindingId(f.id)
+                                                }
+                                              />
+                                            </p>
+                                            {itSubs.map((sub, subIdx) => {
+                                              const isLastSub =
+                                                subIdx === itSubs.length - 1;
+                                              const subSep =
+                                                isLastSub &&
+                                                isLastIt &&
+                                                isLastAl &&
+                                                isLastInc
+                                                  ? '.'
+                                                  : ';';
+                                              const leadSub =
+                                                sub.texto.length -
+                                                sub.texto.trimStart().length;
+                                              const dispSub = `${sub.texto
+                                                .trim()
+                                                .replace(/[.;:]+$/, '')}${subSep}`;
+                                              return (
+                                                <p
+                                                  key={sub.id}
+                                                  className="pl-24 whitespace-pre-line"
+                                                >
+                                                  {itIdx + 1}.{subIdx + 1}.{' '}
+                                                  <HighlightedLegalText
+                                                    displayText={dispSub}
+                                                    baseOffset={leadSub}
+                                                    findings={
+                                                      previewFindingsByField[
+                                                        `subitem:${art.id}:${inc.id}:${al.id}:${it.id}:${sub.id}`
+                                                      ] || []
+                                                    }
+                                                    enabled={highlightReview}
+                                                    selectedFindingId={
+                                                      selectedFindingId
+                                                    }
+                                                    onSelectFinding={(f) =>
+                                                      setSelectedFindingId(f.id)
+                                                    }
+                                                  />
+                                                </p>
+                                              );
+                                            })}
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
                                   );
                                 })}
                               </div>
@@ -6694,8 +8612,13 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                       {inc.alineas.map((al, alIdx) => {
                                         const isLastAl =
                                           alIdx === inc.alineas.length - 1;
-                                        const alSep =
-                                          isLastAl && isLastInc ? '.' : ';';
+                                        const alItens = al.itens || [];
+                                        const hasItens = alItens.length > 0;
+                                        const alSep = hasItens
+                                          ? ':'
+                                          : isLastAl && isLastInc
+                                            ? '.'
+                                            : ';';
                                         const leadAl =
                                           al.texto.length -
                                           al.texto.trimStart().length;
@@ -6703,28 +8626,127 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                           .trim()
                                           .replace(/[.;:]+$/, '')}${alSep}`;
                                         return (
-                                          <p
+                                          <div
                                             key={al.id}
-                                            className="pl-14 whitespace-pre-line"
+                                            className="space-y-1"
                                           >
-                                            {toLetter(alIdx)}){' '}
-                                            <HighlightedLegalText
-                                              displayText={dispAl}
-                                              baseOffset={leadAl}
-                                              findings={
-                                                previewFindingsByField[
-                                                  `par_alinea:${art.id}:${par.id}:${inc.id}:${al.id}`
-                                                ] || []
-                                              }
-                                              enabled={highlightReview}
-                                              selectedFindingId={
-                                                selectedFindingId
-                                              }
-                                              onSelectFinding={(f) =>
-                                                setSelectedFindingId(f.id)
-                                              }
-                                            />
-                                          </p>
+                                            <p className="pl-14 whitespace-pre-line">
+                                              {toLetter(alIdx)}){' '}
+                                              <HighlightedLegalText
+                                                displayText={dispAl}
+                                                baseOffset={leadAl}
+                                                findings={
+                                                  previewFindingsByField[
+                                                    `par_alinea:${art.id}:${par.id}:${inc.id}:${al.id}`
+                                                  ] || []
+                                                }
+                                                enabled={highlightReview}
+                                                selectedFindingId={
+                                                  selectedFindingId
+                                                }
+                                                onSelectFinding={(f) =>
+                                                  setSelectedFindingId(f.id)
+                                                }
+                                              />
+                                            </p>
+                                            {alItens.map((it, itIdx) => {
+                                              const isLastIt =
+                                                itIdx === alItens.length - 1;
+                                              const itSubs = it.subitens || [];
+                                              const hasSubs = itSubs.length > 0;
+                                              const itSep = hasSubs
+                                                ? ':'
+                                                : isLastIt &&
+                                                    isLastAl &&
+                                                    isLastInc
+                                                  ? '.'
+                                                  : ';';
+                                              const leadIt =
+                                                it.texto.length -
+                                                it.texto.trimStart().length;
+                                              const dispIt = `${it.texto
+                                                .trim()
+                                                .replace(/[.;:]+$/, '')}${itSep}`;
+                                              return (
+                                                <div
+                                                  key={it.id}
+                                                  className="space-y-1"
+                                                >
+                                                  <p className="pl-20 whitespace-pre-line">
+                                                    {itIdx + 1}.{' '}
+                                                    <HighlightedLegalText
+                                                      displayText={dispIt}
+                                                      baseOffset={leadIt}
+                                                      findings={
+                                                        previewFindingsByField[
+                                                          `par_item:${art.id}:${par.id}:${inc.id}:${al.id}:${it.id}`
+                                                        ] || []
+                                                      }
+                                                      enabled={highlightReview}
+                                                      selectedFindingId={
+                                                        selectedFindingId
+                                                      }
+                                                      onSelectFinding={(f) =>
+                                                        setSelectedFindingId(
+                                                          f.id
+                                                        )
+                                                      }
+                                                    />
+                                                  </p>
+                                                  {itSubs.map((sub, subIdx) => {
+                                                    const isLastSub =
+                                                      subIdx ===
+                                                      itSubs.length - 1;
+                                                    const subSep =
+                                                      isLastSub &&
+                                                      isLastIt &&
+                                                      isLastAl &&
+                                                      isLastInc
+                                                        ? '.'
+                                                        : ';';
+                                                    const leadSub =
+                                                      sub.texto.length -
+                                                      sub.texto.trimStart()
+                                                        .length;
+                                                    const dispSub = `${sub.texto
+                                                      .trim()
+                                                      .replace(/[.;:]+$/, '')}${subSep}`;
+                                                    return (
+                                                      <p
+                                                        key={sub.id}
+                                                        className="pl-24 whitespace-pre-line"
+                                                      >
+                                                        {itIdx + 1}.{subIdx + 1}
+                                                        .{' '}
+                                                        <HighlightedLegalText
+                                                          displayText={dispSub}
+                                                          baseOffset={leadSub}
+                                                          findings={
+                                                            previewFindingsByField[
+                                                              `par_subitem:${art.id}:${par.id}:${inc.id}:${al.id}:${it.id}:${sub.id}`
+                                                            ] || []
+                                                          }
+                                                          enabled={
+                                                            highlightReview
+                                                          }
+                                                          selectedFindingId={
+                                                            selectedFindingId
+                                                          }
+                                                          onSelectFinding={(
+                                                            f
+                                                          ) =>
+                                                            setSelectedFindingId(
+                                                              f.id
+                                                            )
+                                                          }
+                                                        />
+                                                      </p>
+                                                    );
+                                                  })}
+                                                </div>
+                                              );
+                                            })}
+                                          </div>
                                         );
                                       })}
                                     </div>

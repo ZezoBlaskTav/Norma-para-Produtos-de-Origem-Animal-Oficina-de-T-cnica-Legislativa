@@ -376,7 +376,7 @@ function isExternalStatuteReference(line: string, matchStart: number, matchEnd: 
 
 function getStripPrefixLength(line: string): number {
   const leading = line.match(
-    /^\s*(?:Art\.\s*\d+[º°]?(?:-[A-Za-z]+)?\.?|Par[áa]grafo\s+[úu]nico\.?|§\s*\d+[º°]?(?:-[A-Za-z]+)?\.?|[IVXLCDM]+\s*[-–]|[a-z]\))\s*/i
+    /^\s*(?:Art\.\s*\d+[º°]?(?:-[A-Za-z]+)?\.?|Par[áa]grafo\s+[úu]nico\.?|§\s*\d+[º°]?(?:-[A-Za-z]+)?\.?|[IVXLCDM]+\s*[-–]|[a-z]\)|\d+(?:\.\d+)?\.)\s*/i
   );
   return leading ? leading[0].length : 0;
 }

@@ -21,7 +21,15 @@ export function hasEmentaAnalysisContent(doc: NormaDocument): boolean {
       art.incisos.some(
         (inc) =>
           inc.texto.trim().length > 0 ||
-          inc.alineas.some((al) => al.texto.trim().length > 0)
+          inc.alineas.some(
+            (al) =>
+              al.texto.trim().length > 0 ||
+              (al.itens || []).some(
+                (it) =>
+                  it.texto.trim().length > 0 ||
+                  (it.subitens || []).some((sub) => sub.texto.trim().length > 0)
+              )
+          )
       )
   );
 }
@@ -61,9 +69,19 @@ export async function requestEmentaSuggestion(
       })),
       incisos: art.incisos.map((inc) => ({
         texto: inc.texto || '',
-        alineas: inc.alineas.map((al) => ({
-          texto: al.texto || '',
-        })),
+        alineas: inc.alineas.map((al) => {
+          const itensText = (al.itens || [])
+            .map((it, itIdx) => {
+              const subsText = (it.subitens || [])
+                .map((s, sIdx) => `${itIdx + 1}.${sIdx + 1}. ${s.texto}`)
+                .join(' ');
+              return `${itIdx + 1}. ${it.texto}${subsText ? ` (${subsText})` : ''}`;
+            })
+            .join('; ');
+          return {
+            texto: itensText ? `${al.texto || ''} [${itensText}]` : al.texto || '',
+          };
+        }),
       })),
     })),
   };

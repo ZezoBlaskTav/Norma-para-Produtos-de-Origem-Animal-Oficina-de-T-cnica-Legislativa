@@ -481,7 +481,7 @@ export const GuiaOrientacaoView: React.FC<GuiaOrientacaoViewProps> = ({
                       Artigo (Caput)
                     </td>
                     <td className="py-3 px-4 font-mono text-xs tabular-nums">
-                      Art. 1º / Art. 10
+                      Art. 1º / Art. 10.
                     </td>
                     <td className="py-3 px-4">
                       Ordinal até 9º; cardinal de 10 em diante

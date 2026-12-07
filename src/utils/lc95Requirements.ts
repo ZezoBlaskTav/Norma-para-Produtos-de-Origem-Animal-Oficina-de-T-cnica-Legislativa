@@ -65,7 +65,7 @@ export const LC95_REQUIREMENTS: Lc95RequirementSpec[] = [
     artigoLc95: 'Art. 10, I e III',
     grupo: 'articulado',
     resumo:
-      'Checa ordinal até 9º, cardinal a partir de 10, sequência contínua sem duplicidades/saltos e uso de "Parágrafo único.".',
+      'Checa ordinal até 9º, cardinal com ponto a partir de 10 (Art. 10.), sequência contínua sem duplicidades/saltos e uso de "Parágrafo único.".',
     isPrincipalDefault: true,
   },
   {
@@ -361,7 +361,7 @@ export function resolveFindingRequirementId(
     return 'preambulo';
   }
   if (
-    /^(ordinal-art|ordinal-par|missing-ord|dup-art|gap-art|par-unico|tec-seq|tec-sem-itens)/.test(
+    /^(ordinal-art|ordinal-par|dot-art|missing-ord|dup-art|gap-art|par-unico|tec-seq|tec-sem-itens)/.test(
       id
     )
   ) {
@@ -371,7 +371,9 @@ export function resolveFindingRequirementId(
     return 'estrutura_capitulos';
   }
   if (
-    /^(falta-dois-pontos|inciso-dois-pontos|inciso-ponto-virgula)/.test(id)
+    /^(falta-dois-pontos|inciso-dois-pontos|inciso-ponto-virgula|alinea-dois-pontos|item-dois-pontos)/.test(
+      id
+    )
   ) {
     return 'pontuacao_incisos';
   }

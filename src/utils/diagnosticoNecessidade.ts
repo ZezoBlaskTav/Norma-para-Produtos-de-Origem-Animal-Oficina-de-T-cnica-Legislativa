@@ -641,7 +641,7 @@ export function evaluateNecessidadeDiagnostico(
   }
   if (!isTecnico) {
     alertasLegistica.push(
-      'Numeração automática aplicada no Editor: Art. 1º a Art. 9º em ordinal e Art. 10 em diante em cardinal.'
+      'Numeração automática aplicada no Editor: Art. 1º a Art. 9º em ordinal e Art. 10. em diante em cardinal com ponto.'
     );
   } else {
     alertasLegistica.push(

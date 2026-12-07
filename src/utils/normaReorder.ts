@@ -788,3 +788,341 @@ export function reorderParagrafoAlineasInArtigos(
   );
 }
 
+export function moveItemInArtigos(
+  artigos: ArtigoItem[],
+  artId: string,
+  incId: string,
+  alId: string,
+  itemIndex: number,
+  direction: ReorderDirection
+): ArtigoItem[] {
+  return artigos.map((a) =>
+    a.id === artId
+      ? {
+          ...a,
+          incisos: a.incisos.map((i) =>
+            i.id === incId
+              ? {
+                  ...i,
+                  alineas: i.alineas.map((al) =>
+                    al.id === alId
+                      ? {
+                          ...al,
+                          itens: moveArrayItem(al.itens || [], itemIndex, direction),
+                        }
+                      : al
+                  ),
+                }
+              : i
+          ),
+        }
+      : a
+  );
+}
+
+export function reorderItensInArtigos(
+  artigos: ArtigoItem[],
+  artId: string,
+  incId: string,
+  alId: string,
+  reorderedIds: string[]
+): ArtigoItem[] {
+  return artigos.map((a) =>
+    a.id === artId
+      ? {
+          ...a,
+          incisos: a.incisos.map((i) =>
+            i.id === incId
+              ? {
+                  ...i,
+                  alineas: i.alineas.map((al) =>
+                    al.id === alId
+                      ? {
+                          ...al,
+                          itens: reorderArrayByIdOrder(al.itens || [], reorderedIds),
+                        }
+                      : al
+                  ),
+                }
+              : i
+          ),
+        }
+      : a
+  );
+}
+
+export function moveSubitemInArtigos(
+  artigos: ArtigoItem[],
+  artId: string,
+  incId: string,
+  alId: string,
+  itemId: string,
+  subitemIndex: number,
+  direction: ReorderDirection
+): ArtigoItem[] {
+  return artigos.map((a) =>
+    a.id === artId
+      ? {
+          ...a,
+          incisos: a.incisos.map((i) =>
+            i.id === incId
+              ? {
+                  ...i,
+                  alineas: i.alineas.map((al) =>
+                    al.id === alId
+                      ? {
+                          ...al,
+                          itens: (al.itens || []).map((it) =>
+                            it.id === itemId
+                              ? {
+                                  ...it,
+                                  subitens: moveArrayItem(
+                                    it.subitens || [],
+                                    subitemIndex,
+                                    direction
+                                  ),
+                                }
+                              : it
+                          ),
+                        }
+                      : al
+                  ),
+                }
+              : i
+          ),
+        }
+      : a
+  );
+}
+
+export function reorderSubitensInArtigos(
+  artigos: ArtigoItem[],
+  artId: string,
+  incId: string,
+  alId: string,
+  itemId: string,
+  reorderedIds: string[]
+): ArtigoItem[] {
+  return artigos.map((a) =>
+    a.id === artId
+      ? {
+          ...a,
+          incisos: a.incisos.map((i) =>
+            i.id === incId
+              ? {
+                  ...i,
+                  alineas: i.alineas.map((al) =>
+                    al.id === alId
+                      ? {
+                          ...al,
+                          itens: (al.itens || []).map((it) =>
+                            it.id === itemId
+                              ? {
+                                  ...it,
+                                  subitens: reorderArrayByIdOrder(
+                                    it.subitens || [],
+                                    reorderedIds
+                                  ),
+                                }
+                              : it
+                          ),
+                        }
+                      : al
+                  ),
+                }
+              : i
+          ),
+        }
+      : a
+  );
+}
+
+export function moveParagrafoItemInArtigos(
+  artigos: ArtigoItem[],
+  artId: string,
+  parId: string,
+  incId: string,
+  alId: string,
+  itemIndex: number,
+  direction: ReorderDirection
+): ArtigoItem[] {
+  return artigos.map((a) =>
+    a.id === artId
+      ? {
+          ...a,
+          paragrafos: a.paragrafos.map((p) =>
+            p.id === parId
+              ? {
+                  ...p,
+                  incisos: (p.incisos || []).map((i) =>
+                    i.id === incId
+                      ? {
+                          ...i,
+                          alineas: i.alineas.map((al) =>
+                            al.id === alId
+                              ? {
+                                  ...al,
+                                  itens: moveArrayItem(
+                                    al.itens || [],
+                                    itemIndex,
+                                    direction
+                                  ),
+                                }
+                              : al
+                          ),
+                        }
+                      : i
+                  ),
+                }
+              : p
+          ),
+        }
+      : a
+  );
+}
+
+export function reorderParagrafoItensInArtigos(
+  artigos: ArtigoItem[],
+  artId: string,
+  parId: string,
+  incId: string,
+  alId: string,
+  reorderedIds: string[]
+): ArtigoItem[] {
+  return artigos.map((a) =>
+    a.id === artId
+      ? {
+          ...a,
+          paragrafos: a.paragrafos.map((p) =>
+            p.id === parId
+              ? {
+                  ...p,
+                  incisos: (p.incisos || []).map((i) =>
+                    i.id === incId
+                      ? {
+                          ...i,
+                          alineas: i.alineas.map((al) =>
+                            al.id === alId
+                              ? {
+                                  ...al,
+                                  itens: reorderArrayByIdOrder(
+                                    al.itens || [],
+                                    reorderedIds
+                                  ),
+                                }
+                              : al
+                          ),
+                        }
+                      : i
+                  ),
+                }
+              : p
+          ),
+        }
+      : a
+  );
+}
+
+export function moveParagrafoSubitemInArtigos(
+  artigos: ArtigoItem[],
+  artId: string,
+  parId: string,
+  incId: string,
+  alId: string,
+  itemId: string,
+  subitemIndex: number,
+  direction: ReorderDirection
+): ArtigoItem[] {
+  return artigos.map((a) =>
+    a.id === artId
+      ? {
+          ...a,
+          paragrafos: a.paragrafos.map((p) =>
+            p.id === parId
+              ? {
+                  ...p,
+                  incisos: (p.incisos || []).map((i) =>
+                    i.id === incId
+                      ? {
+                          ...i,
+                          alineas: i.alineas.map((al) =>
+                            al.id === alId
+                              ? {
+                                  ...al,
+                                  itens: (al.itens || []).map((it) =>
+                                    it.id === itemId
+                                      ? {
+                                          ...it,
+                                          subitens: moveArrayItem(
+                                            it.subitens || [],
+                                            subitemIndex,
+                                            direction
+                                          ),
+                                        }
+                                      : it
+                                  ),
+                                }
+                              : al
+                          ),
+                        }
+                      : i
+                  ),
+                }
+              : p
+          ),
+        }
+      : a
+  );
+}
+
+export function reorderParagrafoSubitensInArtigos(
+  artigos: ArtigoItem[],
+  artId: string,
+  parId: string,
+  incId: string,
+  alId: string,
+  itemId: string,
+  reorderedIds: string[]
+): ArtigoItem[] {
+  return artigos.map((a) =>
+    a.id === artId
+      ? {
+          ...a,
+          paragrafos: a.paragrafos.map((p) =>
+            p.id === parId
+              ? {
+                  ...p,
+                  incisos: (p.incisos || []).map((i) =>
+                    i.id === incId
+                      ? {
+                          ...i,
+                          alineas: i.alineas.map((al) =>
+                            al.id === alId
+                              ? {
+                                  ...al,
+                                  itens: (al.itens || []).map((it) =>
+                                    it.id === itemId
+                                      ? {
+                                          ...it,
+                                          subitens: reorderArrayByIdOrder(
+                                            it.subitens || [],
+                                            reorderedIds
+                                          ),
+                                        }
+                                      : it
+                                  ),
+                                }
+                              : al
+                          ),
+                        }
+                      : i
+                  ),
+                }
+              : p
+          ),
+        }
+      : a
+  );
+}
+
+

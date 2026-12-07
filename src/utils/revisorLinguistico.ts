@@ -900,7 +900,7 @@ function buildFieldContexts(doc: NormaDocument): TextFieldContext[] {
     const prog = progressive ? progressive[aIdx] : null;
     const artLabel = isTech && prog
       ? `Item ${prog.itemLabel.replace(/\.$/, '')}`
-      : formatArtigoNumero(aIdx + 1, art.sufixo);
+      : formatArtigoNumero(aIdx + 1, art.sufixo).replace(/\.$/, '');
 
     if (art.titulo) {
       fields.push({
@@ -984,6 +984,45 @@ function buildFieldContexts(doc: NormaDocument): TextFieldContext[] {
           isNormativeDevice: true,
           isSubItemLowercaseStart: !isTech,
         });
+
+        (al.itens || []).forEach((it, itIdx) => {
+          fields.push({
+            fieldKey: `item:${art.id}:${inc.id}:${al.id}:${it.id}`,
+            fieldRef: {
+              kind: 'item',
+              artigoId: art.id,
+              incisoId: inc.id,
+              alineaId: al.id,
+              itemId: it.id,
+            },
+            fieldLabel: isTech
+              ? `${artLabel}, alínea "${roman}", marcador ${alIdx + 1}, item ${itIdx + 1}`
+              : `${artLabel}, inciso ${roman}, alínea "${letter}", item ${itIdx + 1}`,
+            text: it.texto,
+            isNormativeDevice: true,
+            isSubItemLowercaseStart: !isTech,
+          });
+
+          (it.subitens || []).forEach((sub, subIdx) => {
+            fields.push({
+              fieldKey: `subitem:${art.id}:${inc.id}:${al.id}:${it.id}:${sub.id}`,
+              fieldRef: {
+                kind: 'subitem',
+                artigoId: art.id,
+                incisoId: inc.id,
+                alineaId: al.id,
+                itemId: it.id,
+                subitemId: sub.id,
+              },
+              fieldLabel: isTech
+                ? `${artLabel}, alínea "${roman}", marcador ${alIdx + 1}, subitem ${itIdx + 1}.${subIdx + 1}`
+                : `${artLabel}, inciso ${roman}, alínea "${letter}", subitem ${itIdx + 1}.${subIdx + 1}`,
+              text: sub.texto,
+              isNormativeDevice: true,
+              isSubItemLowercaseStart: !isTech,
+            });
+          });
+        });
       });
     });
 
@@ -1039,6 +1078,47 @@ function buildFieldContexts(doc: NormaDocument): TextFieldContext[] {
             text: al.texto,
             isNormativeDevice: true,
             isSubItemLowercaseStart: !isTech,
+          });
+
+          (al.itens || []).forEach((it, itIdx) => {
+            fields.push({
+              fieldKey: `par_item:${art.id}:${par.id}:${inc.id}:${al.id}:${it.id}`,
+              fieldRef: {
+                kind: 'paragrafo_item',
+                artigoId: art.id,
+                paragrafoId: par.id,
+                incisoId: inc.id,
+                alineaId: al.id,
+                itemId: it.id,
+              },
+              fieldLabel: isTech
+                ? `${parLabelClean}, alínea "${roman}", marcador ${alIdx + 1}, item ${itIdx + 1}`
+                : `${artLabel}, ${parLabelClean}, inciso ${roman}, alínea "${letter}", item ${itIdx + 1}`,
+              text: it.texto,
+              isNormativeDevice: true,
+              isSubItemLowercaseStart: !isTech,
+            });
+
+            (it.subitens || []).forEach((sub, subIdx) => {
+              fields.push({
+                fieldKey: `par_subitem:${art.id}:${par.id}:${inc.id}:${al.id}:${it.id}:${sub.id}`,
+                fieldRef: {
+                  kind: 'paragrafo_subitem',
+                  artigoId: art.id,
+                  paragrafoId: par.id,
+                  incisoId: inc.id,
+                  alineaId: al.id,
+                  itemId: it.id,
+                  subitemId: sub.id,
+                },
+                fieldLabel: isTech
+                  ? `${parLabelClean}, alínea "${roman}", marcador ${alIdx + 1}, subitem ${itIdx + 1}.${subIdx + 1}`
+                  : `${artLabel}, ${parLabelClean}, inciso ${roman}, alínea "${letter}", subitem ${itIdx + 1}.${subIdx + 1}`,
+                text: sub.texto,
+                isNormativeDevice: true,
+                isSubItemLowercaseStart: !isTech,
+              });
+            });
           });
         });
       });
@@ -1766,6 +1846,23 @@ function getFieldText(doc: NormaDocument, ref: LinguisticFieldRef): string {
           ?.incisos.find((i) => i.id === ref.incisoId)
           ?.alineas.find((al) => al.id === ref.alineaId)?.texto ?? ''
       );
+    case 'item':
+      return (
+        doc.artigos
+          .find((a) => a.id === ref.artigoId)
+          ?.incisos.find((i) => i.id === ref.incisoId)
+          ?.alineas.find((al) => al.id === ref.alineaId)
+          ?.itens?.find((it) => it.id === ref.itemId)?.texto ?? ''
+      );
+    case 'subitem':
+      return (
+        doc.artigos
+          .find((a) => a.id === ref.artigoId)
+          ?.incisos.find((i) => i.id === ref.incisoId)
+          ?.alineas.find((al) => al.id === ref.alineaId)
+          ?.itens?.find((it) => it.id === ref.itemId)
+          ?.subitens?.find((sub) => sub.id === ref.subitemId)?.texto ?? ''
+      );
     case 'paragrafo':
       return (
         doc.artigos
@@ -1786,6 +1883,25 @@ function getFieldText(doc: NormaDocument, ref: LinguisticFieldRef): string {
           ?.paragrafos.find((p) => p.id === ref.paragrafoId)
           ?.incisos?.find((i) => i.id === ref.incisoId)
           ?.alineas.find((al) => al.id === ref.alineaId)?.texto ?? ''
+      );
+    case 'paragrafo_item':
+      return (
+        doc.artigos
+          .find((a) => a.id === ref.artigoId)
+          ?.paragrafos.find((p) => p.id === ref.paragrafoId)
+          ?.incisos?.find((i) => i.id === ref.incisoId)
+          ?.alineas.find((al) => al.id === ref.alineaId)
+          ?.itens?.find((it) => it.id === ref.itemId)?.texto ?? ''
+      );
+    case 'paragrafo_subitem':
+      return (
+        doc.artigos
+          .find((a) => a.id === ref.artigoId)
+          ?.paragrafos.find((p) => p.id === ref.paragrafoId)
+          ?.incisos?.find((i) => i.id === ref.incisoId)
+          ?.alineas.find((al) => al.id === ref.alineaId)
+          ?.itens?.find((it) => it.id === ref.itemId)
+          ?.subitens?.find((sub) => sub.id === ref.subitemId)?.texto ?? ''
       );
     default:
       return '';
@@ -1896,6 +2012,76 @@ function setFieldText(
         ),
         updatedAt: stamp,
       };
+    case 'item':
+      return {
+        ...doc,
+        artigos: doc.artigos.map((a) =>
+          a.id === ref.artigoId
+            ? {
+                ...a,
+                incisos: a.incisos.map((i) =>
+                  i.id === ref.incisoId
+                    ? {
+                        ...i,
+                        alineas: i.alineas.map((al) =>
+                          al.id === ref.alineaId
+                            ? {
+                                ...al,
+                                itens: (al.itens || []).map((it) =>
+                                  it.id === ref.itemId
+                                    ? { ...it, texto: nextValue }
+                                    : it
+                                ),
+                              }
+                            : al
+                        ),
+                      }
+                    : i
+                ),
+              }
+            : a
+        ),
+        updatedAt: stamp,
+      };
+    case 'subitem':
+      return {
+        ...doc,
+        artigos: doc.artigos.map((a) =>
+          a.id === ref.artigoId
+            ? {
+                ...a,
+                incisos: a.incisos.map((i) =>
+                  i.id === ref.incisoId
+                    ? {
+                        ...i,
+                        alineas: i.alineas.map((al) =>
+                          al.id === ref.alineaId
+                            ? {
+                                ...al,
+                                itens: (al.itens || []).map((it) =>
+                                  it.id === ref.itemId
+                                    ? {
+                                        ...it,
+                                        subitens: (it.subitens || []).map(
+                                          (sub) =>
+                                            sub.id === ref.subitemId
+                                              ? { ...sub, texto: nextValue }
+                                              : sub
+                                        ),
+                                      }
+                                    : it
+                                ),
+                              }
+                            : al
+                        ),
+                      }
+                    : i
+                ),
+              }
+            : a
+        ),
+        updatedAt: stamp,
+      };
     case 'paragrafo':
       return {
         ...doc,
@@ -1951,6 +2137,91 @@ function setFieldText(
                                 alineas: i.alineas.map((al) =>
                                   al.id === ref.alineaId
                                     ? { ...al, texto: nextValue }
+                                    : al
+                                ),
+                              }
+                            : i
+                        ),
+                      }
+                    : p
+                ),
+              }
+            : a
+        ),
+        updatedAt: stamp,
+      };
+    case 'paragrafo_item':
+      return {
+        ...doc,
+        artigos: doc.artigos.map((a) =>
+          a.id === ref.artigoId
+            ? {
+                ...a,
+                paragrafos: a.paragrafos.map((p) =>
+                  p.id === ref.paragrafoId
+                    ? {
+                        ...p,
+                        incisos: (p.incisos || []).map((i) =>
+                          i.id === ref.incisoId
+                            ? {
+                                ...i,
+                                alineas: i.alineas.map((al) =>
+                                  al.id === ref.alineaId
+                                    ? {
+                                        ...al,
+                                        itens: (al.itens || []).map((it) =>
+                                          it.id === ref.itemId
+                                            ? { ...it, texto: nextValue }
+                                            : it
+                                        ),
+                                      }
+                                    : al
+                                ),
+                              }
+                            : i
+                        ),
+                      }
+                    : p
+                ),
+              }
+            : a
+        ),
+        updatedAt: stamp,
+      };
+    case 'paragrafo_subitem':
+      return {
+        ...doc,
+        artigos: doc.artigos.map((a) =>
+          a.id === ref.artigoId
+            ? {
+                ...a,
+                paragrafos: a.paragrafos.map((p) =>
+                  p.id === ref.paragrafoId
+                    ? {
+                        ...p,
+                        incisos: (p.incisos || []).map((i) =>
+                          i.id === ref.incisoId
+                            ? {
+                                ...i,
+                                alineas: i.alineas.map((al) =>
+                                  al.id === ref.alineaId
+                                    ? {
+                                        ...al,
+                                        itens: (al.itens || []).map((it) =>
+                                          it.id === ref.itemId
+                                            ? {
+                                                ...it,
+                                                subitens: (
+                                                  it.subitens || []
+                                                ).map((sub) =>
+                                                  sub.id === ref.subitemId
+                                                    ? { ...sub, texto: nextValue }
+                                                    : sub
+                                                ),
+                                              }
+                                            : it
+                                        ),
+                                      }
                                     : al
                                 ),
                               }

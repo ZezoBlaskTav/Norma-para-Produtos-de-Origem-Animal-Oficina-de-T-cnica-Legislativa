@@ -846,12 +846,12 @@ export const GUIA_ORIENTACAO_ETAPAS: GuiaEtapa[] = [
       {
         titulo: 'Artigos (unidade básica)',
         detalhe:
-          'Numerados em ordinal até o 9º ("Art. 1º", "Art. 9º") e em cardinal do 10 em diante ("Art. 10", "Art. 11" — jamais "Art. 10º").',
+          'Numerados em ordinal até o 9º ("Art. 1º", "Art. 9º") e em cardinal do 10 em diante com ponto ("Art. 10.", "Art. 11." — jamais "Art. 10º").',
       },
       {
         titulo: 'Parágrafos (§ / Parágrafo único)',
         detalhe:
-          'Expressam aspectos complementares ou exceções ao caput. Havendo só um parágrafo, usa-se "Parágrafo único.". Havendo dois ou mais: "§ 1º", "§ 2º"... até "§ 9º", depois "§ 10".',
+          'Expressam aspectos complementares ou exceções ao caput. Havendo só um parágrafo, usa-se "Parágrafo único.". Havendo dois ou mais: "§ 1º", "§ 2º"... até "§ 9º", depois "§ 10.".',
       },
       {
         titulo: 'Incisos, Alíneas e Itens',

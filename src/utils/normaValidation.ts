@@ -662,6 +662,12 @@ export function validateNormaDocument(
         if (!inc.texto.trim()) emptySubCount += 1;
         inc.alineas.forEach((al) => {
           if (!al.texto.trim()) emptySubCount += 1;
+          (al.itens || []).forEach((it) => {
+            if (!it.texto.trim()) emptySubCount += 1;
+            (it.subitens || []).forEach((sub) => {
+              if (!sub.texto.trim()) emptySubCount += 1;
+            });
+          });
         });
       });
 
@@ -671,6 +677,12 @@ export function validateNormaDocument(
           if (!inc.texto.trim()) emptySubCount += 1;
           inc.alineas.forEach((al) => {
             if (!al.texto.trim()) emptySubCount += 1;
+            (al.itens || []).forEach((it) => {
+              if (!it.texto.trim()) emptySubCount += 1;
+              (it.subitens || []).forEach((sub) => {
+                if (!sub.texto.trim()) emptySubCount += 1;
+              });
+            });
           });
         });
       });
@@ -687,8 +699,8 @@ export function validateNormaDocument(
         regra: artRule.regra,
         mensagem: `Há ${emptySubCount} ${
           emptySubCount === 1
-            ? 'desdobramento em branco (inciso, parágrafo ou alínea)'
-            : 'desdobramentos em branco (incisos, parágrafos ou alíneas)'
+            ? 'desdobramento em branco (inciso, parágrafo, alínea, item ou subitem)'
+            : 'desdobramentos em branco (incisos, parágrafos, alíneas, itens ou subitens)'
         }.`,
         sugestao: 'Preencha ou remova os subitens deixados sem texto.',
       });

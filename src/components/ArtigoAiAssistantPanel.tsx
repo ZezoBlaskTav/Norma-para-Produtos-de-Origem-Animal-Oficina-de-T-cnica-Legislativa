@@ -285,7 +285,9 @@ export const ArtigoAiAssistantPanel: React.FC<ArtigoAiAssistantPanelProps> = ({
                         : suggestion.paragrafosSugeridos.length === 1 &&
                             artigo.paragrafos.length === 0
                           ? 'Parágrafo único.'
-                          : `§ ${pIdx + 1}º`}
+                          : pIdx + 1 <= 9
+                            ? `§ ${pIdx + 1}º`
+                            : `§ ${pIdx + 1}.`}
                     </span>
                     <span>{p.texto}</span>
                   </div>

@@ -16,9 +16,21 @@ export type NormaTipo =
 
 export type VigenciaTipo = 'imediata' | 'dias' | 'data_certa';
 
+export interface SubitemDispositivo {
+  id: string;
+  texto: string;
+}
+
+export interface ItemDispositivo {
+  id: string;
+  texto: string;
+  subitens?: SubitemDispositivo[];
+}
+
 export interface AlineaItem {
   id: string;
   texto: string;
+  itens?: ItemDispositivo[];
 }
 
 export interface IncisoItem {
@@ -183,6 +195,21 @@ export type LinguisticFieldRef =
   | { kind: 'caput'; artigoId: string }
   | { kind: 'inciso'; artigoId: string; incisoId: string }
   | { kind: 'alinea'; artigoId: string; incisoId: string; alineaId: string }
+  | {
+      kind: 'item';
+      artigoId: string;
+      incisoId: string;
+      alineaId: string;
+      itemId: string;
+    }
+  | {
+      kind: 'subitem';
+      artigoId: string;
+      incisoId: string;
+      alineaId: string;
+      itemId: string;
+      subitemId: string;
+    }
   | { kind: 'paragrafo'; artigoId: string; paragrafoId: string }
   | {
       kind: 'paragrafo_inciso';
@@ -196,6 +223,23 @@ export type LinguisticFieldRef =
       paragrafoId: string;
       incisoId: string;
       alineaId: string;
+    }
+  | {
+      kind: 'paragrafo_item';
+      artigoId: string;
+      paragrafoId: string;
+      incisoId: string;
+      alineaId: string;
+      itemId: string;
+    }
+  | {
+      kind: 'paragrafo_subitem';
+      artigoId: string;
+      paragrafoId: string;
+      incisoId: string;
+      alineaId: string;
+      itemId: string;
+      subitemId: string;
     }
   | { kind: 'revogacao'; index: number }
   | { kind: 'vigenciaData' }

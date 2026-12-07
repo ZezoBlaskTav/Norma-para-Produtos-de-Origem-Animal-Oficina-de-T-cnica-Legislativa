@@ -323,13 +323,33 @@ export function buildComplianceChecklist(
     doc.artigos.some(
       (a) =>
         a.incisos.some(
-          (i) => !i.texto.trim() || i.alineas.some((al) => !al.texto.trim())
+          (i) =>
+            !i.texto.trim() ||
+            i.alineas.some(
+              (al) =>
+                !al.texto.trim() ||
+                (al.itens || []).some(
+                  (it) =>
+                    !it.texto.trim() ||
+                    (it.subitens || []).some((sub) => !sub.texto.trim())
+                )
+            )
         ) ||
         a.paragrafos.some(
           (p) =>
             !p.texto.trim() ||
             (p.incisos || []).some(
-              (i) => !i.texto.trim() || i.alineas.some((al) => !al.texto.trim())
+              (i) =>
+                !i.texto.trim() ||
+                i.alineas.some(
+                  (al) =>
+                    !al.texto.trim() ||
+                    (al.itens || []).some(
+                      (it) =>
+                        !it.texto.trim() ||
+                        (it.subitens || []).some((sub) => !sub.texto.trim())
+                    )
+                )
             )
         )
     );
@@ -340,7 +360,7 @@ export function buildComplianceChecklist(
     )
   );
   const punctuationIssues = audit.findings.filter((f) =>
-    /^(falta-dois-pontos|inciso-dois-pontos|inciso-ponto-virgula|cap-seq)/.test(
+    /^(falta-dois-pontos|inciso-dois-pontos|inciso-ponto-virgula|alinea-dois-pontos|item-dois-pontos|dot-art|cap-seq)/.test(
       f.id
     )
   );
@@ -348,9 +368,35 @@ export function buildComplianceChecklist(
     (a) =>
       hasBrackets(a.caput) ||
       a.incisos.some(
-        (i) => hasBrackets(i.texto) || i.alineas.some((al) => hasBrackets(al.texto))
+        (i) =>
+          hasBrackets(i.texto) ||
+          i.alineas.some(
+            (al) =>
+              hasBrackets(al.texto) ||
+              (al.itens || []).some(
+                (it) =>
+                  hasBrackets(it.texto) ||
+                  (it.subitens || []).some((sub) => hasBrackets(sub.texto))
+              )
+          )
       ) ||
-      a.paragrafos.some((p) => hasBrackets(p.texto))
+      a.paragrafos.some(
+        (p) =>
+          hasBrackets(p.texto) ||
+          (p.incisos || []).some(
+            (i) =>
+              hasBrackets(i.texto) ||
+              i.alineas.some(
+                (al) =>
+                  hasBrackets(al.texto) ||
+                  (al.itens || []).some(
+                    (it) =>
+                      hasBrackets(it.texto) ||
+                      (it.subitens || []).some((sub) => hasBrackets(sub.texto))
+                  )
+              )
+          )
+      )
   );
   const needsRegimentalDivisions =
     isRegimental &&
@@ -412,7 +458,7 @@ export function buildComplianceChecklist(
       {
         label: isTech
           ? 'Numeração progressiva sequencial (1., 1.1, 1.1.1)'
-          : 'Numeração ordinal/cardinal (Art. 1º–9º / Art. 10) e capítulos sem falhas',
+          : 'Numeração ordinal/cardinal (Art. 1º–9º / Art. 10.) e capítulos sem falhas',
         ok: numberingIssues.length === 0,
       },
       {

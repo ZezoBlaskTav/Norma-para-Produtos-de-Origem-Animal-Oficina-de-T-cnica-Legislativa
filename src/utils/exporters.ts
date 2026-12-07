@@ -69,6 +69,8 @@ interface NormaSegment {
     | 'tech_subitem'
     | 'tech_alinea'
     | 'tech_bullet'
+    | 'tech_bullet_item'
+    | 'tech_bullet_subitem'
     | 'preambulo'
     | 'titulo'
     | 'capitulo'
@@ -78,6 +80,8 @@ interface NormaSegment {
     | 'paragrafo'
     | 'inciso'
     | 'alinea'
+    | 'item'
+    | 'subitem'
     | 'fecho'
     | 'assinatura_nome'
     | 'assinatura_cargo'
@@ -213,10 +217,40 @@ function buildTecnicoOperacionalSegments(doc: NormaDocument): NormaSegment[] {
 
       inc.alineas.forEach((al, alIdx) => {
         const isLastAl = alIdx === inc.alineas.length - 1;
-        const alText = `${al.texto.trim().replace(/[.;:]+$/, '')}${isLastAl && isLastInc ? '.' : ';'}`;
+        const itens = al.itens || [];
+        const hasItens = itens.length > 0;
+        const alSep = hasItens ? ':' : isLastAl && isLastInc ? '.' : ';';
+        const alText = `${al.texto.trim().replace(/[.;:]+$/, '')}${alSep}`;
         segments.push({
           kind: 'tech_bullet',
           text: `• ${alText}`,
+        });
+
+        itens.forEach((it, itIdx) => {
+          const isLastIt = itIdx === itens.length - 1;
+          const subitens = it.subitens || [];
+          const hasSub = subitens.length > 0;
+          const itSep = hasSub
+            ? ':'
+            : isLastIt && isLastAl && isLastInc
+              ? '.'
+              : ';';
+          const itText = `${it.texto.trim().replace(/[.;:]+$/, '')}${itSep}`;
+          segments.push({
+            kind: 'tech_bullet_item',
+            text: `${itIdx + 1}. ${itText}`,
+          });
+
+          subitens.forEach((sub, subIdx) => {
+            const isLastSub = subIdx === subitens.length - 1;
+            const subSep =
+              isLastSub && isLastIt && isLastAl && isLastInc ? '.' : ';';
+            const subText = `${sub.texto.trim().replace(/[.;:]+$/, '')}${subSep}`;
+            segments.push({
+              kind: 'tech_bullet_subitem',
+              text: `${itIdx + 1}.${subIdx + 1}. ${subText}`,
+            });
+          });
         });
       });
     });
@@ -257,10 +291,40 @@ function buildTecnicoOperacionalSegments(doc: NormaDocument): NormaSegment[] {
 
         inc.alineas.forEach((al, alIdx) => {
           const isLastAl = alIdx === inc.alineas.length - 1;
-          const alText = `${al.texto.trim().replace(/[.;:]+$/, '')}${isLastAl && isLastInc ? '.' : ';'}`;
+          const itens = al.itens || [];
+          const hasItens = itens.length > 0;
+          const alSep = hasItens ? ':' : isLastAl && isLastInc ? '.' : ';';
+          const alText = `${al.texto.trim().replace(/[.;:]+$/, '')}${alSep}`;
           segments.push({
             kind: 'tech_bullet',
             text: `• ${alText}`,
+          });
+
+          itens.forEach((it, itIdx) => {
+            const isLastIt = itIdx === itens.length - 1;
+            const subitens = it.subitens || [];
+            const hasSub = subitens.length > 0;
+            const itSep = hasSub
+              ? ':'
+              : isLastIt && isLastAl && isLastInc
+                ? '.'
+                : ';';
+            const itText = `${it.texto.trim().replace(/[.;:]+$/, '')}${itSep}`;
+            segments.push({
+              kind: 'tech_bullet_item',
+              text: `${itIdx + 1}. ${itText}`,
+            });
+
+            subitens.forEach((sub, subIdx) => {
+              const isLastSub = subIdx === subitens.length - 1;
+              const subSep =
+                isLastSub && isLastIt && isLastAl && isLastInc ? '.' : ';';
+              const subText = `${sub.texto.trim().replace(/[.;:]+$/, '')}${subSep}`;
+              segments.push({
+                kind: 'tech_bullet_subitem',
+                text: `${itIdx + 1}.${subIdx + 1}. ${subText}`,
+              });
+            });
           });
         });
       });
@@ -532,11 +596,40 @@ function buildNormaSegments(doc: NormaDocument): NormaSegment[] {
       inc.alineas.forEach((al, alIdx) => {
         const isLastAlinea = alIdx === inc.alineas.length - 1;
         const letter = toLetter(alIdx);
-        const sep = isLastAlinea && isLastInciso ? '.' : ';';
+        const itens = al.itens || [];
+        const hasItens = itens.length > 0;
+        const sep = hasItens ? ':' : isLastAlinea && isLastInciso ? '.' : ';';
         const alText = `${al.texto.trim().replace(/[.;:]+$/, '')}${sep}`;
         segments.push({
           kind: 'alinea',
           text: `${letter}) ${alText}`,
+        });
+
+        itens.forEach((it, itIdx) => {
+          const isLastItem = itIdx === itens.length - 1;
+          const subitens = it.subitens || [];
+          const hasSubitens = subitens.length > 0;
+          const itSep = hasSubitens
+            ? ':'
+            : isLastItem && isLastAlinea && isLastInciso
+              ? '.'
+              : ';';
+          const itText = `${it.texto.trim().replace(/[.;:]+$/, '')}${itSep}`;
+          segments.push({
+            kind: 'item',
+            text: `${itIdx + 1}. ${itText}`,
+          });
+
+          subitens.forEach((sub, subIdx) => {
+            const isLastSub = subIdx === subitens.length - 1;
+            const subSep =
+              isLastSub && isLastItem && isLastAlinea && isLastInciso ? '.' : ';';
+            const subText = `${sub.texto.trim().replace(/[.;:]+$/, '')}${subSep}`;
+            segments.push({
+              kind: 'subitem',
+              text: `${itIdx + 1}.${subIdx + 1}. ${subText}`,
+            });
+          });
         });
       });
     });
@@ -582,11 +675,42 @@ function buildNormaSegments(doc: NormaDocument): NormaSegment[] {
         inc.alineas.forEach((al, alIdx) => {
           const isLastAlinea = alIdx === inc.alineas.length - 1;
           const letter = toLetter(alIdx);
-          const sep = isLastAlinea && isLastInciso ? '.' : ';';
+          const itens = al.itens || [];
+          const hasItens = itens.length > 0;
+          const sep = hasItens ? ':' : isLastAlinea && isLastInciso ? '.' : ';';
           const alText = `${al.texto.trim().replace(/[.;:]+$/, '')}${sep}`;
           segments.push({
             kind: 'alinea',
             text: `${letter}) ${alText}`,
+          });
+
+          itens.forEach((it, itIdx) => {
+            const isLastItem = itIdx === itens.length - 1;
+            const subitens = it.subitens || [];
+            const hasSubitens = subitens.length > 0;
+            const itSep = hasSubitens
+              ? ':'
+              : isLastItem && isLastAlinea && isLastInciso
+                ? '.'
+                : ';';
+            const itText = `${it.texto.trim().replace(/[.;:]+$/, '')}${itSep}`;
+            segments.push({
+              kind: 'item',
+              text: `${itIdx + 1}. ${itText}`,
+            });
+
+            subitens.forEach((sub, subIdx) => {
+              const isLastSub = subIdx === subitens.length - 1;
+              const subSep =
+                isLastSub && isLastItem && isLastAlinea && isLastInciso
+                  ? '.'
+                  : ';';
+              const subText = `${sub.texto.trim().replace(/[.;:]+$/, '')}${subSep}`;
+              segments.push({
+                kind: 'subitem',
+                text: `${itIdx + 1}.${subIdx + 1}. ${subText}`,
+              });
+            });
           });
         });
       });
@@ -1117,6 +1241,40 @@ function segmentsToDocx(
         );
         break;
 
+      case 'tech_bullet_item':
+        children.push(
+          new Paragraph({
+            alignment: AlignmentType.JUSTIFIED,
+            indent: { left: convertMillimetersToTwip(28) },
+            spacing: { after: 60, line: 300 },
+            children: [
+              new TextRun({
+                text: seg.text,
+                font: FONT,
+                size: SIZE_BODY,
+              }),
+            ],
+          })
+        );
+        break;
+
+      case 'tech_bullet_subitem':
+        children.push(
+          new Paragraph({
+            alignment: AlignmentType.JUSTIFIED,
+            indent: { left: convertMillimetersToTwip(35) },
+            spacing: { after: 55, line: 300 },
+            children: [
+              new TextRun({
+                text: seg.text,
+                font: FONT,
+                size: SIZE_BODY,
+              }),
+            ],
+          })
+        );
+        break;
+
       case 'epigrafe':
         children.push(
           new Paragraph({
@@ -1333,6 +1491,40 @@ function segmentsToDocx(
             alignment: AlignmentType.JUSTIFIED,
             indent: { left: convertMillimetersToTwip(35) },
             spacing: { after: 100, line: 360 },
+            children: [
+              new TextRun({
+                text: seg.text,
+                font: FONT,
+                size: SIZE_BODY,
+              }),
+            ],
+          })
+        );
+        break;
+
+      case 'item':
+        children.push(
+          new Paragraph({
+            alignment: AlignmentType.JUSTIFIED,
+            indent: { left: convertMillimetersToTwip(42) },
+            spacing: { after: 90, line: 360 },
+            children: [
+              new TextRun({
+                text: seg.text,
+                font: FONT,
+                size: SIZE_BODY,
+              }),
+            ],
+          })
+        );
+        break;
+
+      case 'subitem':
+        children.push(
+          new Paragraph({
+            alignment: AlignmentType.JUSTIFIED,
+            indent: { left: convertMillimetersToTwip(49) },
+            spacing: { after: 80, line: 360 },
             children: [
               new TextRun({
                 text: seg.text,
@@ -1864,6 +2056,28 @@ function segmentsToPdf(
         });
         break;
 
+      case 'tech_bullet_item':
+        drawParagraph({
+          tokens: tokenizeRich(undefined, seg.text, undefined),
+          align: 'justify',
+          leftIndentMm: 28,
+          fontSizePt: 11,
+          lineHeightMm: 5.4,
+          spaceAfterMm: 1.5,
+        });
+        break;
+
+      case 'tech_bullet_subitem':
+        drawParagraph({
+          tokens: tokenizeRich(undefined, seg.text, undefined),
+          align: 'justify',
+          leftIndentMm: 35,
+          fontSizePt: 11,
+          lineHeightMm: 5.4,
+          spaceAfterMm: 1.4,
+        });
+        break;
+
       case 'epigrafe':
         drawParagraph({
           tokens: tokenizeRich(seg.text, '', undefined),
@@ -1974,6 +2188,28 @@ function segmentsToPdf(
           fontSizePt: 12,
           lineHeightMm: 6.2,
           spaceAfterMm: 2.2,
+        });
+        break;
+
+      case 'item':
+        drawParagraph({
+          tokens: tokenizeRich(undefined, seg.text, undefined),
+          align: 'justify',
+          leftIndentMm: 42,
+          fontSizePt: 12,
+          lineHeightMm: 6.2,
+          spaceAfterMm: 2.0,
+        });
+        break;
+
+      case 'subitem':
+        drawParagraph({
+          tokens: tokenizeRich(undefined, seg.text, undefined),
+          align: 'justify',
+          leftIndentMm: 49,
+          fontSizePt: 12,
+          lineHeightMm: 6.2,
+          spaceAfterMm: 1.8,
         });
         break;
 

@@ -2,9 +2,11 @@ import {
   AlineaItem,
   ArtigoItem,
   IncisoItem,
+  ItemDispositivo,
   NormaDocument,
   NormaImagemItem,
   ParagrafoItem,
+  SubitemDispositivo,
 } from '../types/norma';
 import {
   formatArtigoNumero,
@@ -50,6 +52,28 @@ export interface FieldDiffItem {
   canRestore: boolean;
 }
 
+export interface SubitemDiffItem {
+  id: string;
+  status: DiffStatus;
+  oldLabel: string;
+  newLabel: string;
+  oldText: string;
+  newText: string;
+  segments: DiffSegment[];
+}
+
+export interface ItemDiffItem {
+  id: string;
+  status: DiffStatus;
+  oldLabel: string;
+  newLabel: string;
+  oldText: string;
+  newText: string;
+  textChanged: boolean;
+  segments: DiffSegment[];
+  subitens: SubitemDiffItem[];
+}
+
 export interface AlineaDiffItem {
   id: string;
   status: DiffStatus;
@@ -58,6 +82,7 @@ export interface AlineaDiffItem {
   oldText: string;
   newText: string;
   segments: DiffSegment[];
+  itens: ItemDiffItem[];
 }
 
 export interface IncisoDiffItem {
@@ -355,6 +380,84 @@ export function diffPlainLines(oldText: string, newText: string): LineDiffItem[]
   return result;
 }
 
+function compareSubitens(
+  oldList: SubitemDispositivo[],
+  newList: SubitemDispositivo[],
+  oldItemNum: number | null,
+  newItemNum: number | null
+): SubitemDiffItem[] {
+  const aligned = alignByKey(oldList, newList, (sub) => sub.id);
+  return aligned.map((pair) => {
+    const oldLabel =
+      pair.oldIndex !== null && oldItemNum !== null
+        ? `${oldItemNum}.${pair.oldIndex + 1}.`
+        : pair.oldIndex !== null
+          ? `${pair.oldIndex + 1}.`
+          : '';
+    const newLabel =
+      pair.newIndex !== null && newItemNum !== null
+        ? `${newItemNum}.${pair.newIndex + 1}.`
+        : pair.newIndex !== null
+          ? `${pair.newIndex + 1}.`
+          : '';
+    const oldText = pair.oldItem?.texto ?? '';
+    const newText = pair.newItem?.texto ?? '';
+
+    let status: DiffStatus = 'equal';
+    if (!pair.oldItem) status = 'added';
+    else if (!pair.newItem) status = 'removed';
+    else if (oldText !== newText) status = 'modified';
+
+    return {
+      id: pair.newItem?.id || pair.oldItem?.id || `sub_${oldLabel}_${newLabel}`,
+      status,
+      oldLabel,
+      newLabel,
+      oldText,
+      newText,
+      segments: diffWords(oldText, newText),
+    };
+  });
+}
+
+function compareItens(
+  oldList: ItemDispositivo[],
+  newList: ItemDispositivo[]
+): ItemDiffItem[] {
+  const aligned = alignByKey(oldList, newList, (it) => it.id);
+  return aligned.map((pair) => {
+    const oldLabel = pair.oldIndex !== null ? `${pair.oldIndex + 1}.` : '';
+    const newLabel = pair.newIndex !== null ? `${pair.newIndex + 1}.` : '';
+    const oldText = pair.oldItem?.texto ?? '';
+    const newText = pair.newItem?.texto ?? '';
+    const textChanged = oldText !== newText;
+    const subitens = compareSubitens(
+      pair.oldItem?.subitens || [],
+      pair.newItem?.subitens || [],
+      pair.oldIndex !== null ? pair.oldIndex + 1 : null,
+      pair.newIndex !== null ? pair.newIndex + 1 : null
+    );
+    const hasSubChanges = subitens.some((s) => s.status !== 'equal');
+
+    let status: DiffStatus = 'equal';
+    if (!pair.oldItem) status = 'added';
+    else if (!pair.newItem) status = 'removed';
+    else if (textChanged || hasSubChanges) status = 'modified';
+
+    return {
+      id: pair.newItem?.id || pair.oldItem?.id || `it_${oldLabel}_${newLabel}`,
+      status,
+      oldLabel,
+      newLabel,
+      oldText,
+      newText,
+      textChanged,
+      segments: diffWords(oldText, newText),
+      subitens,
+    };
+  });
+}
+
 function compareAlineas(
   oldList: AlineaItem[],
   newList: AlineaItem[]
@@ -367,11 +470,16 @@ function compareAlineas(
       pair.newIndex !== null ? `${toLetter(pair.newIndex)})` : '';
     const oldText = pair.oldItem?.texto ?? '';
     const newText = pair.newItem?.texto ?? '';
+    const itens = compareItens(
+      pair.oldItem?.itens || [],
+      pair.newItem?.itens || []
+    );
+    const hasItemChanges = itens.some((it) => it.status !== 'equal');
 
     let status: DiffStatus = 'equal';
     if (!pair.oldItem) status = 'added';
     else if (!pair.newItem) status = 'removed';
-    else if (oldText !== newText) status = 'modified';
+    else if (oldText !== newText || hasItemChanges) status = 'modified';
 
     return {
       id: pair.newItem?.id || pair.oldItem?.id || `al_${oldLabel}_${newLabel}`,
@@ -381,6 +489,7 @@ function compareAlineas(
       oldText,
       newText,
       segments: diffWords(oldText, newText),
+      itens,
     };
   });
 }

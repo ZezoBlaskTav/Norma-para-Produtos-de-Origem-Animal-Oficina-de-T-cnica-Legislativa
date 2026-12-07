@@ -1061,14 +1061,54 @@ export const HistoricoRevisoesPanel: React.FC<HistoricoRevisoesPanelProps> = ({
                                   .map((al) => (
                                     <div
                                       key={al.id}
-                                      className="pl-4 text-slate-700"
+                                      className="pl-4 text-slate-700 space-y-1"
                                     >
-                                      <span className="font-mono text-[11px] text-slate-500 mr-1">
-                                        {al.newLabel || al.oldLabel}
-                                      </span>
-                                      <DiffSegmentsInline
-                                        segments={al.segments}
-                                      />
+                                      <div>
+                                        <span className="font-mono text-[11px] text-slate-500 mr-1">
+                                          {al.newLabel || al.oldLabel}
+                                        </span>
+                                        <DiffSegmentsInline
+                                          segments={al.segments}
+                                        />
+                                      </div>
+                                      {(al.itens || [])
+                                        .filter((it) =>
+                                          onlyChanges ? it.status !== 'equal' : true
+                                        )
+                                        .map((it) => (
+                                          <div
+                                            key={it.id}
+                                            className="pl-4 text-slate-700 space-y-0.5"
+                                          >
+                                            <div>
+                                              <span className="font-mono text-[11px] text-slate-500 mr-1">
+                                                {it.newLabel || it.oldLabel}
+                                              </span>
+                                              <DiffSegmentsInline
+                                                segments={it.segments}
+                                              />
+                                            </div>
+                                            {(it.subitens || [])
+                                              .filter((sub) =>
+                                                onlyChanges
+                                                  ? sub.status !== 'equal'
+                                                  : true
+                                              )
+                                              .map((sub) => (
+                                                <div
+                                                  key={sub.id}
+                                                  className="pl-4 text-slate-600"
+                                                >
+                                                  <span className="font-mono text-[11px] text-slate-500 mr-1">
+                                                    {sub.newLabel || sub.oldLabel}
+                                                  </span>
+                                                  <DiffSegmentsInline
+                                                    segments={sub.segments}
+                                                  />
+                                                </div>
+                                              ))}
+                                          </div>
+                                        ))}
                                     </div>
                                   ))}
                               </div>
@@ -1115,14 +1155,57 @@ export const HistoricoRevisoesPanel: React.FC<HistoricoRevisoesPanelProps> = ({
                                         .map((al) => (
                                           <div
                                             key={al.id}
-                                            className="pl-4 text-slate-700"
+                                            className="pl-4 text-slate-700 space-y-1"
                                           >
-                                            <span className="font-mono text-[11px] text-slate-500 mr-1">
-                                              {al.newLabel || al.oldLabel}
-                                            </span>
-                                            <DiffSegmentsInline
-                                              segments={al.segments}
-                                            />
+                                            <div>
+                                              <span className="font-mono text-[11px] text-slate-500 mr-1">
+                                                {al.newLabel || al.oldLabel}
+                                              </span>
+                                              <DiffSegmentsInline
+                                                segments={al.segments}
+                                              />
+                                            </div>
+                                            {(al.itens || [])
+                                              .filter((it) =>
+                                                onlyChanges
+                                                  ? it.status !== 'equal'
+                                                  : true
+                                              )
+                                              .map((it) => (
+                                                <div
+                                                  key={it.id}
+                                                  className="pl-4 text-slate-700 space-y-0.5"
+                                                >
+                                                  <div>
+                                                    <span className="font-mono text-[11px] text-slate-500 mr-1">
+                                                      {it.newLabel || it.oldLabel}
+                                                    </span>
+                                                    <DiffSegmentsInline
+                                                      segments={it.segments}
+                                                    />
+                                                  </div>
+                                                  {(it.subitens || [])
+                                                    .filter((sub) =>
+                                                      onlyChanges
+                                                        ? sub.status !== 'equal'
+                                                        : true
+                                                    )
+                                                    .map((sub) => (
+                                                      <div
+                                                        key={sub.id}
+                                                        className="pl-4 text-slate-600"
+                                                      >
+                                                        <span className="font-mono text-[11px] text-slate-500 mr-1">
+                                                          {sub.newLabel ||
+                                                            sub.oldLabel}
+                                                        </span>
+                                                        <DiffSegmentsInline
+                                                          segments={sub.segments}
+                                                        />
+                                                      </div>
+                                                    ))}
+                                                </div>
+                                              ))}
                                           </div>
                                         ))}
                                     </div>

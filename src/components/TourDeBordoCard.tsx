@@ -636,9 +636,9 @@ export const TourDeBordoCard: React.FC<TourDeBordoCardProps> = ({
                       </span>
                     </div>
                     <div className="p-2.5 bg-slate-50 border border-slate-200 rounded flex items-center justify-between gap-2">
-                      <span>Ordinal (Art. 1º–9º) e cardinal (Art. 10+)</span>
+                      <span>Ordinal (Art. 1º–9º) e cardinal (Art. 10.+)</span>
                       <span className="font-mono text-slate-500 shrink-0">
-                        Art. 10
+                        Art. 10.
                       </span>
                     </div>
                     <div className="p-2.5 bg-slate-50 border border-slate-200 rounded flex items-center justify-between gap-2">

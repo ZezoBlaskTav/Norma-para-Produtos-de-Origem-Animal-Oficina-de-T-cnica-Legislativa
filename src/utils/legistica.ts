@@ -85,7 +85,8 @@ export function toLetter(index: number): string {
 export function formatArtigoNumero(num: number, sufixo?: string): string {
   const base = num <= 9 ? `${num}º` : `${num}`;
   const cleanSuffix = sufixo?.trim().toUpperCase();
-  return cleanSuffix ? `Art. ${base}-${cleanSuffix}` : `Art. ${base}`;
+  const label = cleanSuffix ? `Art. ${base}-${cleanSuffix}` : `Art. ${base}`;
+  return num >= 10 ? `${label}.` : label;
 }
 
 export function formatParagrafoNumero(
@@ -99,7 +100,8 @@ export function formatParagrafoNumero(
   const num = index + 1;
   const base = num <= 9 ? `§ ${num}º` : `§ ${num}`;
   const cleanSuffix = sufixo?.trim().toUpperCase();
-  return cleanSuffix ? `${base}-${cleanSuffix}` : base;
+  const label = cleanSuffix ? `${base}-${cleanSuffix}` : base;
+  return num >= 10 ? `${label}.` : label;
 }
 
 export function getOrdemExecucaoPadrao(tipo: NormaDocument['tipo']): string {
@@ -187,8 +189,32 @@ function renderTecnicoOperacionalPlainText(doc: NormaDocument): string {
 
       inc.alineas.forEach((al, alIdx) => {
         const isLastAl = alIdx === inc.alineas.length - 1;
-        const alText = `${al.texto.trim().replace(/[.;:]+$/, '')}${isLastAl && isLastInc ? '.' : ';'}`;
+        const itens = al.itens || [];
+        const hasItens = itens.length > 0;
+        const alSep = hasItens ? ':' : isLastAl && isLastInc ? '.' : ';';
+        const alText = `${al.texto.trim().replace(/[.;:]+$/, '')}${alSep}`;
         lines.push(`      • ${alText}`);
+
+        itens.forEach((it, itIdx) => {
+          const isLastIt = itIdx === itens.length - 1;
+          const subitens = it.subitens || [];
+          const hasSub = subitens.length > 0;
+          const itSep = hasSub
+            ? ':'
+            : isLastIt && isLastAl && isLastInc
+              ? '.'
+              : ';';
+          const itText = `${it.texto.trim().replace(/[.;:]+$/, '')}${itSep}`;
+          lines.push(`         ${itIdx + 1}. ${itText}`);
+
+          subitens.forEach((sub, subIdx) => {
+            const isLastSub = subIdx === subitens.length - 1;
+            const subSep =
+              isLastSub && isLastIt && isLastAl && isLastInc ? '.' : ';';
+            const subText = `${sub.texto.trim().replace(/[.;:]+$/, '')}${subSep}`;
+            lines.push(`            ${itIdx + 1}.${subIdx + 1}. ${subText}`);
+          });
+        });
       });
     });
 
@@ -219,8 +245,32 @@ function renderTecnicoOperacionalPlainText(doc: NormaDocument): string {
 
         inc.alineas.forEach((al, alIdx) => {
           const isLastAl = alIdx === inc.alineas.length - 1;
-          const alText = `${al.texto.trim().replace(/[.;:]+$/, '')}${isLastAl && isLastInc ? '.' : ';'}`;
+          const itens = al.itens || [];
+          const hasItens = itens.length > 0;
+          const alSep = hasItens ? ':' : isLastAl && isLastInc ? '.' : ';';
+          const alText = `${al.texto.trim().replace(/[.;:]+$/, '')}${alSep}`;
           lines.push(`      • ${alText}`);
+
+          itens.forEach((it, itIdx) => {
+            const isLastIt = itIdx === itens.length - 1;
+            const subitens = it.subitens || [];
+            const hasSub = subitens.length > 0;
+            const itSep = hasSub
+              ? ':'
+              : isLastIt && isLastAl && isLastInc
+                ? '.'
+                : ';';
+            const itText = `${it.texto.trim().replace(/[.;:]+$/, '')}${itSep}`;
+            lines.push(`         ${itIdx + 1}. ${itText}`);
+
+            subitens.forEach((sub, subIdx) => {
+              const isLastSub = subIdx === subitens.length - 1;
+              const subSep =
+                isLastSub && isLastIt && isLastAl && isLastInc ? '.' : ';';
+              const subText = `${sub.texto.trim().replace(/[.;:]+$/, '')}${subSep}`;
+              lines.push(`            ${itIdx + 1}.${subIdx + 1}. ${subText}`);
+            });
+          });
         });
       });
     });
@@ -441,13 +491,40 @@ export function renderNormaPlainText(doc: NormaDocument): string {
       inc.alineas.forEach((al, alIdx) => {
         const isLastAlinea = alIdx === inc.alineas.length - 1;
         const letter = toLetter(alIdx);
+        const itens = al.itens || [];
+        const hasItens = itens.length > 0;
         let alText = al.texto.trim().replace(/[.;:]+$/, '');
-        if (isLastAlinea && isLastInciso) {
+        if (hasItens) {
+          alText = `${alText}:`;
+        } else if (isLastAlinea && isLastInciso) {
           alText = `${alText}.`;
         } else {
           alText = `${alText};`;
         }
         lines.push(`${letter}) ${alText}`);
+
+        itens.forEach((it, itIdx) => {
+          const isLastItem = itIdx === itens.length - 1;
+          const subitens = it.subitens || [];
+          const hasSubitens = subitens.length > 0;
+          let itText = it.texto.trim().replace(/[.;:]+$/, '');
+          if (hasSubitens) {
+            itText = `${itText}:`;
+          } else if (isLastItem && isLastAlinea && isLastInciso) {
+            itText = `${itText}.`;
+          } else {
+            itText = `${itText};`;
+          }
+          lines.push(`${itIdx + 1}. ${itText}`);
+
+          subitens.forEach((sub, subIdx) => {
+            const isLastSub = subIdx === subitens.length - 1;
+            const subSep =
+              isLastSub && isLastItem && isLastAlinea && isLastInciso ? '.' : ';';
+            const subText = `${sub.texto.trim().replace(/[.;:]+$/, '')}${subSep}`;
+            lines.push(`${itIdx + 1}.${subIdx + 1}. ${subText}`);
+          });
+        });
       });
     });
 
@@ -485,13 +562,40 @@ export function renderNormaPlainText(doc: NormaDocument): string {
         inc.alineas.forEach((al, alIdx) => {
           const isLastAlinea = alIdx === inc.alineas.length - 1;
           const letter = toLetter(alIdx);
+          const itens = al.itens || [];
+          const hasItens = itens.length > 0;
           let alText = al.texto.trim().replace(/[.;:]+$/, '');
-          if (isLastAlinea && isLastInciso) {
+          if (hasItens) {
+            alText = `${alText}:`;
+          } else if (isLastAlinea && isLastInciso) {
             alText = `${alText}.`;
           } else {
             alText = `${alText};`;
           }
           lines.push(`${letter}) ${alText}`);
+
+          itens.forEach((it, itIdx) => {
+            const isLastItem = itIdx === itens.length - 1;
+            const subitens = it.subitens || [];
+            const hasSubitens = subitens.length > 0;
+            let itText = it.texto.trim().replace(/[.;:]+$/, '');
+            if (hasSubitens) {
+              itText = `${itText}:`;
+            } else if (isLastItem && isLastAlinea && isLastInciso) {
+              itText = `${itText}.`;
+            } else {
+              itText = `${itText};`;
+            }
+            lines.push(`${itIdx + 1}. ${itText}`);
+
+            subitens.forEach((sub, subIdx) => {
+              const isLastSub = subIdx === subitens.length - 1;
+              const subSep =
+                isLastSub && isLastItem && isLastAlinea && isLastInciso ? '.' : ';';
+              const subText = `${sub.texto.trim().replace(/[.;:]+$/, '')}${subSep}`;
+              lines.push(`${itIdx + 1}.${subIdx + 1}. ${subText}`);
+            });
+          });
         });
       });
     });
@@ -506,7 +610,7 @@ export function renderNormaPlainText(doc: NormaDocument): string {
         lines.push(img.titulo.trim());
       }
       lines.push(
-        `(Imagem ilustrativa após o ${artLabel}: ${img.legenda.trim() || img.titulo.trim() || 'modelo oficial'})`
+        `(Imagem ilustrativa após o ${artLabel.replace(/\.$/, '')}: ${img.legenda.trim() || img.titulo.trim() || 'modelo oficial'})`
       );
       lines.push('');
     });
@@ -998,7 +1102,7 @@ export function auditNormaText(
         regra: 'Art. 10, I, da LC nº 95/1998',
         local: `Linha ${lineNum}`,
         descricao: `Uso indevido de ordinal em "Art. ${artCardinalErr[1]}º". A partir de 10, a numeração deve ser cardinal.`,
-        sugestao: `Substitua por "Art. ${artCardinalErr[1]}" (sem o símbolo ordinal "º").`,
+        sugestao: `Substitua por "Art. ${artCardinalErr[1]}." (sem o símbolo ordinal "º").`,
       });
     }
 
@@ -1010,7 +1114,21 @@ export function auditNormaText(
         regra: 'Art. 10, III, da LC nº 95/1998',
         local: `Linha ${lineNum}`,
         descricao: `Uso indevido de ordinal em "§ ${parCardinalErr[1]}º". Parágrafos a partir de 10 usam numeração cardinal.`,
-        sugestao: `Substitua por "§ ${parCardinalErr[1]}" (sem "º").`,
+        sugestao: `Substitua por "§ ${parCardinalErr[1]}." (sem "º").`,
+      });
+    }
+
+    const artCardinalMissingDot = line.match(
+      /^\s*Art\.\s*([1-9]\d+(?:-[A-Za-z]+)?)\s+(?!-|–|e\b|a\b|ou\b)/
+    );
+    if (artCardinalMissingDot) {
+      findings.push({
+        id: `dot-art-${lineNum}`,
+        severidade: 'alerta',
+        regra: 'Art. 10, I, da LC nº 95/1998',
+        local: `Linha ${lineNum}`,
+        descricao: `Ausência de ponto final após o número cardinal em "Art. ${artCardinalMissingDot[1]}".`,
+        sugestao: `Adote o padrão oficial "Art. ${artCardinalMissingDot[1]}." antes do texto do caput.`,
       });
     }
 
@@ -1037,7 +1155,7 @@ export function auditNormaText(
             regra: 'Art. 10, I, da LC nº 95/1998',
             local: `Linha ${lineNum} (Art. ${currentNum})`,
             descricao: `Numeração duplicada: o Art. ${currentNum} aparece repetido em sequência.`,
-            sugestao: `Ajuste para Art. ${lastArtNum + 1 <= 9 ? `${lastArtNum + 1}º` : lastArtNum + 1} ou, se for inserção em norma vigente, use sufixo alfabético (ex.: Art. ${currentNum}º-A).`,
+            sugestao: `Ajuste para Art. ${lastArtNum + 1 <= 9 ? `${lastArtNum + 1}º` : `${lastArtNum + 1}.`} ou, se for inserção em norma vigente, use sufixo alfabético (ex.: Art. ${currentNum <= 9 ? `${currentNum}º` : currentNum}-A${currentNum >= 10 ? '.' : ''}).`,
           });
         } else if (currentNum > lastArtNum + 1) {
           findings.push({
@@ -1046,7 +1164,7 @@ export function auditNormaText(
             regra: 'Art. 10, I, da LC nº 95/1998',
             local: `Linha ${lineNum} (Art. ${currentNum})`,
             descricao: `Salto na numeração dos artigos: passou do Art. ${lastArtNum} diretamente para o Art. ${currentNum}.`,
-            sugestao: `Corrija a sequência numérica para Art. ${lastArtNum + 1 <= 9 ? `${lastArtNum + 1}º` : lastArtNum + 1} ou sinalize dispositivo vetado/revogado quando aplicável.`,
+            sugestao: `Corrija a sequência numérica para Art. ${lastArtNum + 1 <= 9 ? `${lastArtNum + 1}º` : `${lastArtNum + 1}.`} ou sinalize dispositivo vetado/revogado quando aplicável.`,
           });
         }
       }
@@ -1169,6 +1287,26 @@ export function auditNormaText(
           sugestao: 'Ajuste a pontuação final deste inciso para ponto e vírgula.',
         });
       }
+    }
+    if (/^[a-z]\)/.test(curr) && /^\d+\.\s/.test(next) && !curr.endsWith(':')) {
+      findings.push({
+        id: `alinea-dois-pontos-${i + 1}`,
+        severidade: 'alerta',
+        regra: 'Art. 10, IV, da LC nº 95/1998',
+        local: `Linha ${i + 1}`,
+        descricao: 'Alínea desdobrada em itens deve terminar com dois-pontos (":").',
+        sugestao: 'Substitua a pontuação final desta alínea por dois-pontos.',
+      });
+    }
+    if (/^\d+\.\s/.test(curr) && /^\d+\.\d+\.\s/.test(next) && !curr.endsWith(':')) {
+      findings.push({
+        id: `item-dois-pontos-${i + 1}`,
+        severidade: 'alerta',
+        regra: 'Art. 10, IV, da LC nº 95/1998',
+        local: `Linha ${i + 1}`,
+        descricao: 'Item desdobrado em subitens deve terminar com dois-pontos (":").',
+        sugestao: 'Substitua a pontuação final deste item por dois-pontos.',
+      });
     }
   }
 

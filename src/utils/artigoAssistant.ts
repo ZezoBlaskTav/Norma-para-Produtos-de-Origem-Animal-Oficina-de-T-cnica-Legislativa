@@ -9,6 +9,7 @@ import {
   SelectableAiModelPresetId,
 } from './aiModels';
 import { auth } from './googleAuth';
+import { formatArtigoNumero } from './legistica';
 
 export type ArtigoAssistAction =
   | 'redigir_rascunho'
@@ -103,7 +104,15 @@ export function artigoHasContent(art: ArtigoItem): boolean {
     art.incisos.some(
       (i) =>
         i.texto.trim().length > 0 ||
-        i.alineas.some((a) => a.texto.trim().length > 0)
+        i.alineas.some(
+          (a) =>
+            a.texto.trim().length > 0 ||
+            (a.itens || []).some(
+              (it) =>
+                it.texto.trim().length > 0 ||
+                (it.subitens || []).some((sub) => sub.texto.trim().length > 0)
+            )
+        )
     ) ||
     art.paragrafos.some((p) => p.texto.trim().length > 0)
   );
@@ -159,7 +168,7 @@ export async function requestArtigoAssist({
     .map((idx) => {
       const a = doc.artigos[idx];
       return {
-        numeroLabel: `Art. ${idx + 1}${idx + 1 <= 9 ? 'º' : ''}`,
+        numeroLabel: formatArtigoNumero(idx + 1, a.sufixo),
         capitulo: a.capitulo || a.titulo || '',
         caput: a.caput || '',
       };
@@ -184,7 +193,19 @@ export async function requestArtigoAssist({
       paragrafos: targetArt.paragrafos.map((p) => p.texto || ''),
       incisos: targetArt.incisos.map((inc) => ({
         texto: inc.texto || '',
-        alineas: inc.alineas.map((al) => al.texto || ''),
+        alineas: inc.alineas.map((al) => {
+          const itensText = (al.itens || [])
+            .map((it, itIdx) => {
+              const subsText = (it.subitens || [])
+                .map((s, sIdx) => `${itIdx + 1}.${sIdx + 1}. ${s.texto}`)
+                .filter(Boolean)
+                .join(' ');
+              return `${itIdx + 1}. ${it.texto}${subsText ? ` (${subsText})` : ''}`;
+            })
+            .filter(Boolean)
+            .join('; ');
+          return itensText ? `${al.texto || ''} [${itensText}]` : al.texto || '';
+        }),
       })),
     },
     artigosVizinhos,
