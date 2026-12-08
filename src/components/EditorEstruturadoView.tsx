@@ -19,11 +19,13 @@ import {
   ExternalLink,
   Eye,
   FileEdit,
+  FileUp,
   FolderOpen,
   HardDrive,
   Highlighter,
   History,
   ImagePlus,
+  ListTree,
   Loader2,
   LocateFixed,
   MessageSquareText,
@@ -118,6 +120,17 @@ import {
   buildUpdatedArtigoFromAiSuggestion,
   requestArtigoAssist,
 } from '../utils/artigoAssistant';
+import { ImportarTextoModal } from './ImportarTextoModal';
+import {
+  EditorSectionId,
+  EditorToolShortcutId,
+  SumarioAcessosPanel,
+} from './SumarioAcessosPanel';
+import {
+  ImportTextMode,
+  ParsedNormativeTextResult,
+  buildDocumentFromImport,
+} from '../utils/normaTextImporter';
 import { ArtigoAiAssistantPanel } from './ArtigoAiAssistantPanel';
 import {
   DEFAULT_AI_MODEL_EMENTA,
@@ -439,6 +452,8 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [validationPanelOpen, setValidationPanelOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [sumarioOpen, setSumarioOpen] = useState(false);
 
   const [driveCopyModalOpen, setDriveCopyModalOpen] = useState(false);
   const [driveHasSessionToken, setDriveHasSessionToken] = useState(false);
@@ -2811,6 +2826,106 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
     setRightPaneMode('historico');
   };
 
+  const handleJumpToSection = (
+    section: EditorSectionId,
+    focusFieldKey?: string
+  ) => {
+    if (layoutMode === 'previa') {
+      setLayoutMode('dividido');
+    }
+    setCollapsedSections((prev) => ({ ...prev, [section]: false }));
+    if (focusFieldKey) {
+      handleLocateField(focusFieldKey);
+      return;
+    }
+    const sectionElementId =
+      section === 'preliminar'
+        ? 'secao-preliminar-norma'
+        : section === 'normativa'
+          ? 'secao-normativa-norma'
+          : section === 'final'
+            ? 'secao-final-norma'
+            : section === 'imagens'
+              ? 'secao-imagens-norma'
+              : 'secao-observacoes-minuta';
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const el = document.getElementById(sectionElementId);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+    });
+  };
+
+  const handleTriggerSumarioTool = (tool: EditorToolShortcutId) => {
+    switch (tool) {
+      case 'importar':
+        setImportModalOpen(true);
+        break;
+      case 'previa':
+        if (layoutMode === 'editor') setLayoutMode('dividido');
+        setRightPaneMode('previa');
+        break;
+      case 'validacao':
+        setValidationPanelOpen(true);
+        break;
+      case 'revisor':
+        handleOpenRevisor();
+        break;
+      case 'checklist':
+        handleOpenChecklist();
+        break;
+      case 'indice':
+        handleOpenIndice();
+        break;
+      case 'historico':
+        handleOpenHistorico();
+        break;
+      case 'minutas':
+        setSavedLibraryOpen(true);
+        break;
+      case 'drive':
+        handleOpenDriveCopyModal();
+        break;
+    }
+  };
+
+  const handleApplyImportedText = async (
+    parsed: ParsedNormativeTextResult,
+    mode: ImportTextMode
+  ) => {
+    if (mode === 'new_draft') {
+      await onPrepareNewDraftSlot();
+    }
+    const nextDoc = buildDocumentFromImport(doc, parsed, mode);
+    if (mode !== 'append') {
+      setCollapsedTitulos({});
+      setCollapsedSections({});
+      setSelectedFindingId(null);
+    } else {
+      setCollapsedSections((prev) => ({ ...prev, normativa: false }));
+    }
+    if (layoutMode === 'previa') {
+      setLayoutMode('dividido');
+    }
+    onChange(nextDoc);
+
+    const firstImportedArt = parsed.artigos[0];
+    if (firstImportedArt) {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          const el = document.querySelector(
+            `[data-review-field="caput:${CSS.escape(firstImportedArt.id)}"]`
+          );
+          if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        });
+      });
+    }
+  };
+
   const handleAddToObservacoes = useCallback(
     (rawText: string, fieldLabel?: string) => {
       const cleanText = rawText.replace(/\s+/g, ' ').trim();
@@ -3153,6 +3268,16 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
 
             <button
               type="button"
+              onClick={() => setImportModalOpen(true)}
+              title="Colar ou carregar texto normativo para converter e editar nas formatações do sistema"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap shrink-0"
+            >
+              <FileUp className="w-3.5 h-3.5 shrink-0" />
+              <span>Importar texto</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => void handleCreateBlank()}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors whitespace-nowrap shrink-0"
             >
@@ -3163,42 +3288,59 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
         </div>
 
         <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-4">
-          <div className="inline-flex items-center p-1 bg-slate-100 rounded-md shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="inline-flex items-center p-1 bg-slate-100 rounded-md shrink-0">
+              <button
+                type="button"
+                onClick={() => setLayoutMode('dividido')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                  layoutMode === 'dividido'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Columns2 className="w-3.5 h-3.5" />
+                <span>Dividido</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setLayoutMode('editor')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                  layoutMode === 'editor'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <FileEdit className="w-3.5 h-3.5" />
+                <span>Editor</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setLayoutMode('previa')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                  layoutMode === 'previa'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>Prévia</span>
+              </button>
+            </div>
+
             <button
               type="button"
-              onClick={() => setLayoutMode('dividido')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
-                layoutMode === 'dividido'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+              onClick={() => setSumarioOpen(true)}
+              aria-expanded={sumarioOpen}
+              title="Abrir Sumário de Acessos para navegar por seções, ferramentas e artigos"
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 ${
+                sumarioOpen
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50'
               }`}
             >
-              <Columns2 className="w-3.5 h-3.5" />
-              <span>Dividido</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setLayoutMode('editor')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
-                layoutMode === 'editor'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <FileEdit className="w-3.5 h-3.5" />
-              <span>Editor</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setLayoutMode('previa')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
-                layoutMode === 'previa'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Eye className="w-3.5 h-3.5" />
-              <span>Prévia</span>
+              <ListTree className="w-3.5 h-3.5 shrink-0" />
+              <span>Sumário de acessos</span>
             </button>
           </div>
 
@@ -3747,8 +3889,82 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
               </div>
             </div>
 
+            {/* Sumário Compacto de Acesso Rápido no Editor */}
+            <nav
+              aria-label="Sumário de acessos rápidos do editor"
+              className="bg-white border border-slate-200 rounded-lg px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600"
+            >
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800 whitespace-nowrap">
+                  <ListTree className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                  <span>Acessos:</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleJumpToSection('preliminar', 'numero')}
+                  className="hover:text-slate-950 hover:underline underline-offset-2 whitespace-nowrap"
+                >
+                  1. Preliminar
+                </button>
+                <span aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={() => handleJumpToSection('normativa')}
+                  className="hover:text-slate-950 hover:underline underline-offset-2 tabular-nums whitespace-nowrap"
+                >
+                  2. Corpo ({doc.artigos.length}{' '}
+                  {isTech ? 'itens' : 'arts.'})
+                </button>
+                <span aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={() => handleJumpToSection('final', 'vigencia')}
+                  className="hover:text-slate-950 hover:underline underline-offset-2 whitespace-nowrap"
+                >
+                  3. Parte Final
+                </button>
+                <span aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={() => handleJumpToSection('imagens')}
+                  className="hover:text-slate-950 hover:underline underline-offset-2 tabular-nums whitespace-nowrap"
+                >
+                  4. Imagens ({validImagesCount})
+                </button>
+                <span aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={handleOpenObservacoes}
+                  className="hover:text-slate-950 hover:underline underline-offset-2 whitespace-nowrap"
+                >
+                  5. Obs.
+                </button>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setImportModalOpen(true)}
+                  className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded transition-colors whitespace-nowrap"
+                >
+                  <FileUp className="w-3 h-3 shrink-0" />
+                  <span>Importar texto</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSumarioOpen(true)}
+                  className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded transition-colors whitespace-nowrap"
+                >
+                  <ListTree className="w-3 h-3 shrink-0" />
+                  <span>Sumário completo</span>
+                </button>
+              </div>
+            </nav>
+
             {/* 1. Parte Preliminar / Identificação Técnica */}
-            <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+            <section
+              id="secao-preliminar-norma"
+              className="bg-white border border-slate-200 rounded-lg p-5 space-y-4"
+            >
               <div
                 className={`flex flex-wrap items-center justify-between gap-3 ${
                   collapsedSections.preliminar ? '' : 'border-b border-slate-200 pb-3'
@@ -4195,6 +4411,7 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
 
             {/* 2. Parte Normativa (Articulado ou Estrutura Progressiva) */}
             <section
+              id="secao-normativa-norma"
               data-review-field="artigos"
               className="bg-white border border-slate-200 rounded-lg p-5 space-y-5"
             >
@@ -6683,7 +6900,10 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
             </section>
 
             {/* 3. Parte Final (Vigência, Revogações e Assinatura) */}
-            <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+            <section
+              id="secao-final-norma"
+              className="bg-white border border-slate-200 rounded-lg p-5 space-y-4"
+            >
               <div
                 className={`flex flex-wrap items-center justify-between gap-3 ${
                   collapsedSections.final ? '' : 'border-b border-slate-200 pb-3'
@@ -9155,6 +9375,36 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Modal de Importação de Texto Estruturado */}
+      <ImportarTextoModal
+        open={importModalOpen}
+        currentTipo={doc.tipo}
+        currentArtigosCount={doc.artigos.length}
+        onClose={() => setImportModalOpen(false)}
+        onApplyImport={handleApplyImportedText}
+      />
+
+      {/* Sumário de Acessos do Editor Estruturado */}
+      <SumarioAcessosPanel
+        open={sumarioOpen}
+        doc={doc}
+        reviewByField={review.byField}
+        validationErrors={fieldValidation.erros}
+        validationAlerts={fieldValidation.alertas}
+        reviewCount={review.findings.length}
+        checklistConformes={complianceChecklist.totalConformes}
+        checklistTotal={complianceChecklist.totalItems}
+        indiceAssuntos={indiceRemissivo.totalAssuntos}
+        revisionsCount={revisions.length}
+        cloudNormasCount={cloudNormas.length}
+        imagesCount={validImagesCount}
+        onClose={() => setSumarioOpen(false)}
+        onJumpToSection={handleJumpToSection}
+        onLocateField={handleLocateField}
+        onTriggerTool={handleTriggerSumarioTool}
+        onAddArtigo={addArtigo}
+      />
     </div>
   );
 };
