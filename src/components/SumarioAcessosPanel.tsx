@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import {
   BookOpen,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   ClipboardCheck,
   Eye,
   FileText,
@@ -9,19 +11,18 @@ import {
   FolderOpen,
   HardDrive,
   History,
-  ImagePlus,
   ListTree,
-  MessageSquareText,
   Pin,
   PinOff,
   Plus,
   Search,
   ShieldCheck,
   SpellCheck,
+  Wrench,
   X,
 } from 'lucide-react';
-import { LinguisticFinding, NormaDocument } from '../types/norma';
-import { formatArtigoNumero, formatParagrafoNumero } from '../utils/legistica';
+import { ArtigoItem, LinguisticFinding, NormaDocument } from '../types/norma';
+import { formatArtigoNumero } from '../utils/legistica';
 import {
   computeProgressiveStructure,
   isTechnicalOperationalProfile,
@@ -44,6 +45,280 @@ export type EditorToolShortcutId =
   | 'historico'
   | 'minutas'
   | 'drive';
+
+export interface DivisionArticleRef {
+  artId: string;
+  artLabel: string;
+  caputPreview: string;
+  fieldKey: string;
+}
+
+export interface DivisionOutlineNode {
+  id: string;
+  kind: 'titulo' | 'capitulo' | 'secao' | 'subsecao' | 'iniciais';
+  label: string;
+  fieldKey: string;
+  firstArtId: string;
+  startIndex: number;
+  endIndex: number;
+  rangeLabel: string;
+  compactRangeLabel: string;
+  articleCount: number;
+  children: DivisionOutlineNode[];
+  articles: DivisionArticleRef[];
+}
+
+export interface DivisionOutlineSummary {
+  roots: DivisionOutlineNode[];
+  titulosCount: number;
+  capitulosCount: number;
+  secoesCount: number;
+  hasExplicitDivisions: boolean;
+}
+
+function stripTrailingDot(value: string): string {
+  return value.replace(/\.$/, '');
+}
+
+export function buildDivisionOutlineTree(
+  artigos: ArtigoItem[],
+  isTech: boolean
+): DivisionOutlineSummary {
+  const progressiveLayout = isTech ? computeProgressiveStructure(artigos) : null;
+
+  const getArticleDisplayLabel = (idx: number, sufixo?: string) => {
+    const prog = progressiveLayout?.[idx];
+    if (prog) {
+      return prog.hasSections
+        ? `Item ${stripTrailingDot(prog.itemLabel)}`
+        : `Etapa ${stripTrailingDot(prog.itemLabel)}`;
+    }
+    return stripTrailingDot(formatArtigoNumero(idx + 1, sufixo));
+  };
+
+  const getCompactNumber = (idx: number, sufixo?: string) => {
+    const prog = progressiveLayout?.[idx];
+    if (prog) {
+      return stripTrailingDot(prog.itemLabel);
+    }
+    return stripTrailingDot(formatArtigoNumero(idx + 1, sufixo)).replace(
+      /^Art\.\s*/i,
+      ''
+    );
+  };
+
+  const roots: DivisionOutlineNode[] = [];
+  let leadingNode: DivisionOutlineNode | null = null;
+  let currentTitulo: DivisionOutlineNode | null = null;
+  let currentCapitulo: DivisionOutlineNode | null = null;
+  let currentSecao: DivisionOutlineNode | null = null;
+  let currentSubsecao: DivisionOutlineNode | null = null;
+
+  let lastTit = '';
+  let lastCap = '';
+  let lastSec = '';
+  let lastSub = '';
+
+  let titulosCount = 0;
+  let capitulosCount = 0;
+  let secoesCount = 0;
+
+  const createNode = (
+    id: string,
+    kind: DivisionOutlineNode['kind'],
+    label: string,
+    fieldKey: string,
+    idx: number,
+    artId: string
+  ): DivisionOutlineNode => ({
+    id,
+    kind,
+    label,
+    fieldKey,
+    firstArtId: artId,
+    startIndex: idx,
+    endIndex: idx,
+    rangeLabel: '',
+    compactRangeLabel: '',
+    articleCount: 0,
+    children: [],
+    articles: [],
+  });
+
+  artigos.forEach((art, idx) => {
+    const tit = art.titulo?.trim() || '';
+    const cap = art.capitulo?.trim() || '';
+    const sec = art.secao?.trim() || '';
+    const sub = art.subsecao?.trim() || '';
+
+    if (tit && tit !== lastTit) {
+      lastTit = tit;
+      lastCap = '';
+      lastSec = '';
+      lastSub = '';
+      currentCapitulo = null;
+      currentSecao = null;
+      currentSubsecao = null;
+      const node = createNode(
+        `tit-${art.id}`,
+        'titulo',
+        tit,
+        `titulo:${art.id}`,
+        idx,
+        art.id
+      );
+      roots.push(node);
+      currentTitulo = node;
+      titulosCount += 1;
+    }
+
+    if (cap && cap !== lastCap) {
+      lastCap = cap;
+      lastSec = '';
+      lastSub = '';
+      currentSecao = null;
+      currentSubsecao = null;
+      const node = createNode(
+        `cap-${art.id}`,
+        'capitulo',
+        cap,
+        `capitulo:${art.id}`,
+        idx,
+        art.id
+      );
+      if (currentTitulo) {
+        currentTitulo.children.push(node);
+      } else {
+        roots.push(node);
+      }
+      currentCapitulo = node;
+      capitulosCount += 1;
+    }
+
+    if (sec && sec !== lastSec) {
+      lastSec = sec;
+      lastSub = '';
+      currentSubsecao = null;
+      const node = createNode(
+        `sec-${art.id}`,
+        'secao',
+        sec,
+        `secao:${art.id}`,
+        idx,
+        art.id
+      );
+      const parent = currentCapitulo || currentTitulo;
+      if (parent) {
+        parent.children.push(node);
+      } else {
+        roots.push(node);
+      }
+      currentSecao = node;
+      secoesCount += 1;
+    }
+
+    if (sub && sub !== lastSub) {
+      lastSub = sub;
+      const node = createNode(
+        `sub-${art.id}`,
+        'subsecao',
+        sub,
+        `subsecao:${art.id}`,
+        idx,
+        art.id
+      );
+      const parent = currentSecao || currentCapitulo || currentTitulo;
+      if (parent) {
+        parent.children.push(node);
+      } else {
+        roots.push(node);
+      }
+      currentSubsecao = node;
+    }
+
+    const artRef: DivisionArticleRef = {
+      artId: art.id,
+      artLabel: getArticleDisplayLabel(idx, art.sufixo),
+      caputPreview: art.caput.trim() || '(Caput vazio)',
+      fieldKey: `caput:${art.id}`,
+    };
+
+    const activeChain = [
+      currentTitulo,
+      currentCapitulo,
+      currentSecao,
+      currentSubsecao,
+    ].filter((n): n is DivisionOutlineNode => n !== null);
+
+    if (activeChain.length === 0) {
+      if (!leadingNode) {
+        leadingNode = createNode(
+          `init-${art.id}`,
+          'iniciais',
+          isTech ? 'Itens Iniciais' : 'Disposições Iniciais',
+          `caput:${art.id}`,
+          idx,
+          art.id
+        );
+        roots.push(leadingNode);
+      }
+      leadingNode.endIndex = idx;
+      leadingNode.articleCount += 1;
+      leadingNode.articles.push(artRef);
+    } else {
+      for (const ancestor of activeChain) {
+        ancestor.endIndex = idx;
+        ancestor.articleCount += 1;
+      }
+      activeChain[activeChain.length - 1].articles.push(artRef);
+    }
+  });
+
+  const finalizeRanges = (node: DivisionOutlineNode) => {
+    const startArt = artigos[node.startIndex];
+    const endArt = artigos[node.endIndex];
+    const firstFull = getArticleDisplayLabel(node.startIndex, startArt?.sufixo);
+    const lastFull = getArticleDisplayLabel(node.endIndex, endArt?.sufixo);
+    const firstCompact = getCompactNumber(node.startIndex, startArt?.sufixo);
+    const lastCompact = getCompactNumber(node.endIndex, endArt?.sufixo);
+
+    if (node.startIndex === node.endIndex) {
+      node.rangeLabel = firstFull;
+      node.compactRangeLabel = firstFull;
+    } else {
+      node.rangeLabel = `${firstFull} a ${lastFull}`;
+      node.compactRangeLabel = isTech
+        ? `Itens ${firstCompact}–${lastCompact}`
+        : `Arts. ${firstCompact}–${lastCompact}`;
+    }
+
+    for (const child of node.children) {
+      finalizeRanges(child);
+    }
+  };
+
+  for (const root of roots) {
+    finalizeRanges(root);
+  }
+
+  return {
+    roots,
+    titulosCount,
+    capitulosCount,
+    secoesCount,
+    hasExplicitDivisions: titulosCount + capitulosCount + secoesCount > 0,
+  };
+}
+
+function collectAllArticlesFromNode(
+  node: DivisionOutlineNode
+): DivisionArticleRef[] {
+  const list = [...node.articles];
+  for (const child of node.children) {
+    list.push(...collectAllArticlesFromNode(child));
+  }
+  return list;
+}
 
 interface SumarioAcessosPanelProps {
   open: boolean;
@@ -86,11 +361,17 @@ export const SumarioAcessosPanel: React.FC<SumarioAcessosPanelProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const [keepOpen, setKeepOpen] = useState(false);
+  const [showSecoes, setShowSecoes] = useState(false);
+  const [expandedArticleNodes, setExpandedArticleNodes] = useState<
+    Record<string, boolean>
+  >({});
+  const [toolsExpanded, setToolsExpanded] = useState(false);
 
   const isTech = isTechnicalOperationalProfile(doc.tipo);
-  const progressiveLayout = useMemo(
-    () => (isTech ? computeProgressiveStructure(doc.artigos) : null),
-    [isTech, doc.artigos]
+
+  const outlineSummary = useMemo(
+    () => buildDivisionOutlineTree(doc.artigos, isTech),
+    [doc.artigos, isTech]
   );
 
   const articleFindingsCountMap = useMemo(() => {
@@ -105,115 +386,58 @@ export const SumarioAcessosPanel: React.FC<SumarioAcessosPanelProps> = ({
     return counts;
   }, [reviewByField]);
 
-  const outlineEntries = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-    let lastTit = '';
-    let lastCap = '';
-    let lastSec = '';
-    let lastSub = '';
+  const normalizedQuery = query.trim().toLowerCase();
 
-    return doc.artigos
-      .map((art, idx) => {
-        const prog = progressiveLayout?.[idx];
-        const artLabel = prog
-          ? prog.hasSections
-            ? `Item ${prog.itemLabel}`
-            : `Etapa ${prog.itemLabel}`
-          : formatArtigoNumero(idx + 1, art.sufixo);
+  const filteredTree = useMemo(() => {
+    if (!normalizedQuery) return outlineSummary.roots;
 
-        const tit = art.titulo?.trim() || '';
-        const cap = art.capitulo?.trim() || '';
-        const sec = art.secao?.trim() || '';
-        const sub = art.subsecao?.trim() || '';
+    const filterNode = (
+      node: DivisionOutlineNode
+    ): {
+      node: DivisionOutlineNode;
+      matchedSelf: boolean;
+      matchedArticles: DivisionArticleRef[];
+    } | null => {
+      const matchedSelf =
+        node.label.toLowerCase().includes(normalizedQuery) ||
+        node.rangeLabel.toLowerCase().includes(normalizedQuery);
 
-        const headingsToShow: Array<{
-          kind: 'titulo' | 'capitulo' | 'secao' | 'subsecao';
-          text: string;
-          fieldKey: string;
-        }> = [];
+      const directMatchedArticles = node.articles.filter(
+        (a) =>
+          a.artLabel.toLowerCase().includes(normalizedQuery) ||
+          a.caputPreview.toLowerCase().includes(normalizedQuery)
+      );
 
-        if (tit && tit !== lastTit) {
-          lastTit = tit;
-          lastCap = '';
-          lastSec = '';
-          lastSub = '';
-          headingsToShow.push({
-            kind: 'titulo',
-            text: tit,
-            fieldKey: `titulo:${art.id}`,
-          });
-        }
-        if (cap && cap !== lastCap) {
-          lastCap = cap;
-          lastSec = '';
-          lastSub = '';
-          headingsToShow.push({
-            kind: 'capitulo',
-            text: cap,
-            fieldKey: `capitulo:${art.id}`,
-          });
-        }
-        if (sec && sec !== lastSec) {
-          lastSec = sec;
-          lastSub = '';
-          headingsToShow.push({
-            kind: 'secao',
-            text: sec,
-            fieldKey: `secao:${art.id}`,
-          });
-        }
-        if (sub && sub !== lastSub) {
-          lastSub = sub;
-          headingsToShow.push({
-            kind: 'subsecao',
-            text: sub,
-            fieldKey: `subsecao:${art.id}`,
-          });
-        }
+      const filteredChildren = node.children
+        .map(filterNode)
+        .filter((res): res is NonNullable<typeof res> => res !== null);
 
-        const paragrafosMeta = art.paragrafos.map((par, pIdx) => ({
-          id: par.id,
-          label: isTech
-            ? prog?.subItemLabels[pIdx] || `${idx + 1}.${pIdx + 1}`
-            : formatParagrafoNumero(pIdx, art.paragrafos.length, par.sufixo),
-          texto: par.texto.trim(),
-          fieldKey: `paragrafo:${art.id}:${par.id}`,
-        }));
+      if (
+        !matchedSelf &&
+        directMatchedArticles.length === 0 &&
+        filteredChildren.length === 0
+      ) {
+        return null;
+      }
 
-        const matchesQuery =
-          !normalizedQuery ||
-          artLabel.toLowerCase().includes(normalizedQuery) ||
-          art.caput.toLowerCase().includes(normalizedQuery) ||
-          tit.toLowerCase().includes(normalizedQuery) ||
-          cap.toLowerCase().includes(normalizedQuery) ||
-          sec.toLowerCase().includes(normalizedQuery) ||
-          sub.toLowerCase().includes(normalizedQuery) ||
-          paragrafosMeta.some(
-            (p) =>
-              p.label.toLowerCase().includes(normalizedQuery) ||
-              p.texto.toLowerCase().includes(normalizedQuery)
-          ) ||
-          art.incisos.some((inc) =>
-            inc.texto.toLowerCase().includes(normalizedQuery)
-          );
+      return {
+        node: {
+          ...node,
+          children: matchedSelf
+            ? node.children
+            : filteredChildren.map((c) => c.node),
+          articles: matchedSelf ? node.articles : directMatchedArticles,
+        },
+        matchedSelf,
+        matchedArticles: directMatchedArticles,
+      };
+    };
 
-        return {
-          art,
-          artLabel,
-          headingsToShow,
-          paragrafosMeta,
-          findingsCount: articleFindingsCountMap[art.id] || 0,
-          matchesQuery,
-        };
-      })
-      .filter((entry) => entry.matchesQuery);
-  }, [
-    doc.artigos,
-    progressiveLayout,
-    isTech,
-    query,
-    articleFindingsCountMap,
-  ]);
+    return outlineSummary.roots
+      .map(filterNode)
+      .filter((res): res is NonNullable<typeof res> => res !== null)
+      .map((res) => res.node);
+  }, [normalizedQuery, outlineSummary.roots]);
 
   if (!open) return null;
 
@@ -239,7 +463,133 @@ export const SumarioAcessosPanel: React.FC<SumarioAcessosPanelProps> = ({
     if (!keepOpen) onClose();
   };
 
-  const observacoesLines = doc.observacoes?.trim()
+  const toggleNodeArticles = (nodeId: string) => {
+    setExpandedArticleNodes((prev) => ({
+      ...prev,
+      [nodeId]: !prev[nodeId],
+    }));
+  };
+
+  const renderDivisionNode = (
+    node: DivisionOutlineNode,
+    depth: number
+  ): React.ReactNode => {
+    const isSecaoOrSub = node.kind === 'secao' || node.kind === 'subsecao';
+    if (!normalizedQuery && !showSecoes && isSecaoOrSub) {
+      return null;
+    }
+
+    const visibleChildren = node.children.filter((child) => {
+      if (normalizedQuery || showSecoes) return true;
+      return child.kind !== 'secao' && child.kind !== 'subsecao';
+    });
+
+    const nodeArticles =
+      visibleChildren.length === 0
+        ? collectAllArticlesFromNode(node)
+        : node.articles;
+    const isArticlesExpanded =
+      Boolean(normalizedQuery) || Boolean(expandedArticleNodes[node.id]);
+
+    const headingStyle =
+      node.kind === 'titulo'
+        ? 'text-xs font-bold uppercase tracking-wide text-slate-900 bg-slate-50/90 border border-slate-200 hover:border-slate-300'
+        : node.kind === 'capitulo'
+          ? 'text-xs font-semibold text-slate-800 hover:bg-slate-100/90 border border-transparent hover:border-slate-200'
+          : node.kind === 'iniciais'
+            ? 'text-xs font-medium text-slate-700 hover:bg-slate-100 border border-slate-200/80'
+            : 'text-[11px] font-medium text-slate-600 hover:bg-slate-100';
+
+    return (
+      <div
+        key={node.id}
+        className={
+          depth > 0 ? 'pl-3 border-l border-slate-200 space-y-1' : 'space-y-1.5'
+        }
+      >
+        <div
+          className={`rounded-md px-2.5 py-2 transition-colors flex items-start justify-between gap-2 ${headingStyle}`}
+        >
+          <button
+            type="button"
+            onClick={() => handleNavField(node.fieldKey)}
+            className="text-left min-w-0 flex-1 space-y-0.5"
+          >
+            <div className="leading-snug break-words">{node.label}</div>
+            <div className="text-[11px] font-normal font-mono tabular-nums text-slate-500">
+              {node.rangeLabel} · {node.articleCount}{' '}
+              {isTech
+                ? node.articleCount === 1
+                  ? 'item'
+                  : 'itens'
+                : node.articleCount === 1
+                  ? 'art.'
+                  : 'arts.'}
+            </div>
+          </button>
+
+          {nodeArticles.length > 0 && !normalizedQuery && (
+            <button
+              type="button"
+              onClick={() => toggleNodeArticles(node.id)}
+              title={
+                isArticlesExpanded
+                  ? 'Ocultar artigos deste bloco'
+                  : 'Listar artigos deste bloco'
+              }
+              aria-expanded={isArticlesExpanded}
+              className="mt-0.5 inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 hover:text-slate-900 hover:bg-white rounded border border-transparent hover:border-slate-200 shrink-0 whitespace-nowrap"
+            >
+              {isArticlesExpanded ? (
+                <ChevronDown className="w-3 h-3" />
+              ) : (
+                <ChevronRight className="w-3 h-3" />
+              )}
+              <span>{isTech ? 'Itens' : 'Arts.'}</span>
+            </button>
+          )}
+        </div>
+
+        {isArticlesExpanded && nodeArticles.length > 0 && (
+          <div className="pl-2 space-y-0.5">
+            {nodeArticles.map((art) => {
+              const findingsCount = articleFindingsCountMap[art.artId] || 0;
+              return (
+                <button
+                  key={art.artId}
+                  type="button"
+                  onClick={() => handleNavField(art.fieldKey)}
+                  className="w-full text-left px-2 py-1 rounded hover:bg-slate-100 flex items-baseline justify-between gap-2 text-[11px] text-slate-700"
+                >
+                  <span className="flex items-baseline gap-1.5 min-w-0">
+                    <span className="font-mono font-semibold text-slate-900 shrink-0 tabular-nums">
+                      {art.artLabel}
+                    </span>
+                    <span className="truncate text-slate-500">
+                      {art.caputPreview}
+                    </span>
+                  </span>
+                  {findingsCount > 0 && (
+                    <span className="text-[10px] font-medium text-amber-700 tabular-nums shrink-0">
+                      {findingsCount} rev.
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {visibleChildren.length > 0 && (
+          <div className="space-y-1">
+            {visibleChildren.map((child) => renderDivisionNode(child, depth + 1))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const observacoesCount = doc.observacoes?.trim()
     ? doc.observacoes
         .trim()
         .split('\n')
@@ -259,8 +609,8 @@ export const SumarioAcessosPanel: React.FC<SumarioAcessosPanelProps> = ({
       <aside
         role="dialog"
         aria-modal="true"
-        aria-label="Sumário de acessos do Editor Estruturado"
-        className="relative z-10 w-[370px] max-w-[92vw] h-full bg-white border-l border-slate-200 shadow-2xl flex flex-col"
+        aria-label="Sumário de Títulos e Capítulos do Editor Estruturado"
+        className="relative z-10 w-[390px] max-w-[92vw] h-full bg-white border-l border-slate-200 shadow-2xl flex flex-col"
       >
         {/* Cabeçalho */}
         <div className="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
@@ -268,17 +618,34 @@ export const SumarioAcessosPanel: React.FC<SumarioAcessosPanelProps> = ({
             <ListTree className="w-4 h-4 text-slate-800 shrink-0" />
             <div className="min-w-0">
               <h2 className="text-sm font-semibold text-slate-900 truncate">
-                Sumário de Acessos
+                Sumário · Títulos e Capítulos
               </h2>
               <p className="text-[11px] text-slate-500 tabular-nums truncate">
-                {doc.tipo} · {doc.artigos.length}{' '}
-                {isTech
-                  ? doc.artigos.length === 1
-                    ? 'item'
-                    : 'itens'
-                  : doc.artigos.length === 1
-                    ? 'artigo'
-                    : 'artigos'}
+                {[
+                  outlineSummary.titulosCount > 0
+                    ? `${outlineSummary.titulosCount} ${
+                        outlineSummary.titulosCount === 1 ? 'título' : 'títulos'
+                      }`
+                    : '',
+                  outlineSummary.capitulosCount > 0
+                    ? `${outlineSummary.capitulosCount} ${
+                        outlineSummary.capitulosCount === 1
+                          ? 'capítulo'
+                          : 'capítulos'
+                      }`
+                    : '',
+                  `${doc.artigos.length} ${
+                    isTech
+                      ? doc.artigos.length === 1
+                        ? 'item'
+                        : 'itens'
+                      : doc.artigos.length === 1
+                        ? 'artigo'
+                        : 'artigos'
+                  }`,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
               </p>
             </div>
           </div>
@@ -317,15 +684,15 @@ export const SumarioAcessosPanel: React.FC<SumarioAcessosPanelProps> = ({
           </div>
         </div>
 
-        {/* Busca */}
-        <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/70 shrink-0">
+        {/* Busca rápida */}
+        <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/70 space-y-2 shrink-0">
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filtrar artigo, capítulo ou texto..."
+              placeholder="Buscar título, capítulo ou nº do artigo..."
               className="w-full text-xs bg-white border border-slate-300 rounded-md pl-8 pr-7 py-1.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
             />
             {query && (
@@ -339,129 +706,136 @@ export const SumarioAcessosPanel: React.FC<SumarioAcessosPanelProps> = ({
               </button>
             )}
           </div>
+
+          {/* Faixa compacta de acesso às partes da norma */}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-600">
+            <button
+              type="button"
+              onClick={() => handleNavSection('preliminar', 'numero')}
+              className="hover:text-slate-950 hover:underline underline-offset-2 whitespace-nowrap"
+            >
+              1. Preliminar
+            </button>
+            <span className="text-slate-300" aria-hidden="true">
+              ·
+            </span>
+            <button
+              type="button"
+              onClick={() => handleNavSection('normativa')}
+              className="hover:text-slate-950 hover:underline underline-offset-2 whitespace-nowrap"
+            >
+              2. Corpo
+            </button>
+            <span className="text-slate-300" aria-hidden="true">
+              ·
+            </span>
+            <button
+              type="button"
+              onClick={() => handleNavSection('final', 'vigencia')}
+              className="hover:text-slate-950 hover:underline underline-offset-2 whitespace-nowrap"
+            >
+              3. Parte Final
+            </button>
+            <span className="text-slate-300" aria-hidden="true">
+              ·
+            </span>
+            <button
+              type="button"
+              onClick={() => handleNavSection('imagens')}
+              className="hover:text-slate-950 hover:underline underline-offset-2 tabular-nums whitespace-nowrap"
+            >
+              4. Imagens ({imagesCount})
+            </button>
+            <span className="text-slate-300" aria-hidden="true">
+              ·
+            </span>
+            <button
+              type="button"
+              onClick={() => handleNavSection('observacoes')}
+              className="hover:text-slate-950 hover:underline underline-offset-2 tabular-nums whitespace-nowrap"
+            >
+              5. Obs. ({observacoesCount})
+            </button>
+          </div>
         </div>
 
-        {/* Conteúdo rolável */}
-        <div className="flex-1 overflow-y-auto divide-y divide-slate-200">
-          {/* 1. Seções do Formulário */}
-          <div className="p-4 space-y-2">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Seções do Editor
-            </div>
-            <div className="space-y-1">
+        {/* Lista Principal: Títulos e Capítulos */}
+        <div className="flex-1 overflow-y-auto p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              {isTech ? 'Seções e Subdivisões' : 'Títulos e Capítulos'}
+            </span>
+            {outlineSummary.secoesCount > 0 && !normalizedQuery && (
               <button
                 type="button"
-                onClick={() => handleNavSection('preliminar', 'numero')}
-                className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-slate-100 transition-colors flex items-center justify-between gap-2 text-xs text-slate-800"
+                onClick={() => setShowSecoes((v) => !v)}
+                aria-pressed={showSecoes}
+                className={`px-2 py-0.5 text-[11px] font-medium rounded border transition-colors whitespace-nowrap ${
+                  showSecoes
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
               >
-                <span className="font-medium truncate">
-                  1. Parte Preliminar (Epígrafe, Ementa, Preâmbulo)
-                </span>
+                {showSecoes
+                  ? `Ocultar seções (${outlineSummary.secoesCount})`
+                  : `+ Seções (${outlineSummary.secoesCount})`}
               </button>
-              <div className="pl-3 flex flex-wrap gap-1.5 pb-1">
-                <button
-                  type="button"
-                  onClick={() => handleNavField('numero')}
-                  className="text-[11px] text-slate-600 hover:text-slate-900 underline underline-offset-2"
-                >
-                  Número/Data
-                </button>
-                <span className="text-slate-300">·</span>
-                <button
-                  type="button"
-                  onClick={() => handleNavField('ementa')}
-                  className="text-[11px] text-slate-600 hover:text-slate-900 underline underline-offset-2"
-                >
-                  Ementa
-                </button>
-                <span className="text-slate-300">·</span>
-                <button
-                  type="button"
-                  onClick={() => handleNavField('fundamentoLegal')}
-                  className="text-[11px] text-slate-600 hover:text-slate-900 underline underline-offset-2"
-                >
-                  Preâmbulo
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => handleNavSection('normativa')}
-                className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-slate-100 transition-colors flex items-center justify-between gap-2 text-xs text-slate-800"
-              >
-                <span className="font-medium truncate">
-                  2. Parte Normativa ({doc.artigos.length}{' '}
-                  {isTech ? 'itens' : 'artigos'})
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleNavSection('final', 'vigencia')}
-                className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-slate-100 transition-colors flex items-center justify-between gap-2 text-xs text-slate-800"
-              >
-                <span className="font-medium truncate">
-                  3. Parte Final (Vigência, Revogações e Fecho)
-                </span>
-              </button>
-              <div className="pl-3 flex flex-wrap gap-1.5 pb-1">
-                <button
-                  type="button"
-                  onClick={() => handleNavField('vigencia')}
-                  className="text-[11px] text-slate-600 hover:text-slate-900 underline underline-offset-2"
-                >
-                  Vigência
-                </button>
-                <span className="text-slate-300">·</span>
-                <button
-                  type="button"
-                  onClick={() => handleNavField('localAssinatura')}
-                  className="text-[11px] text-slate-600 hover:text-slate-900 underline underline-offset-2"
-                >
-                  Assinatura
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => handleNavSection('imagens')}
-                className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-slate-100 transition-colors flex items-center justify-between gap-2 text-xs text-slate-800"
-              >
-                <span className="inline-flex items-center gap-1.5 font-medium truncate">
-                  <ImagePlus className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                  <span>4. Imagens e Anexos Gráficos</span>
-                </span>
-                <span className="text-[11px] text-slate-500 tabular-nums shrink-0">
-                  {imagesCount}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleNavSection('observacoes')}
-                className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-slate-100 transition-colors flex items-center justify-between gap-2 text-xs text-slate-800"
-              >
-                <span className="inline-flex items-center gap-1.5 font-medium truncate">
-                  <MessageSquareText className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                  <span>5. Observações Internas</span>
-                </span>
-                <span className="text-[11px] text-slate-500 tabular-nums shrink-0">
-                  {observacoesLines}
-                </span>
-              </button>
-            </div>
+            )}
           </div>
 
-          {/* 2. Acessos Rápidos a Ferramentas */}
-          <div className="p-4 space-y-2">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Ferramentas e Painéis
+          {!outlineSummary.hasExplicitDivisions && !normalizedQuery && (
+            <div className="px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-md text-[11px] text-slate-600 leading-relaxed">
+              Este documento ainda não possui Títulos ou Capítulos. Use{' '}
+              <span className="font-semibold text-slate-800">+ Título</span> ou{' '}
+              <span className="font-semibold text-slate-800">+ Capítulo</span>{' '}
+              nos artigos para organizar o sumário hierárquico.
             </div>
-            <div className="grid grid-cols-2 gap-1.5 text-xs">
+          )}
+
+          {filteredTree.length === 0 ? (
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-md text-xs text-slate-500">
+              Nenhum título, capítulo ou artigo encontrado para &quot;{query}
+              &quot;.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {filteredTree.map((node) => renderDivisionNode(node, 0))}
+            </div>
+          )}
+        </div>
+
+        {/* Ferramentas do Editor (recolhível para manter foco nos Títulos e Capítulos) */}
+        <div className="border-t border-slate-200 bg-slate-50/50 shrink-0">
+          <button
+            type="button"
+            onClick={() => setToolsExpanded((v) => !v)}
+            aria-expanded={toolsExpanded}
+            className="w-full px-4 py-2.5 flex items-center justify-between gap-2 text-xs text-slate-700 hover:bg-slate-100/80 transition-colors"
+          >
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <Wrench className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              <span>Ferramentas e painéis</span>
+            </span>
+            <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 tabular-nums">
+              <span>
+                {validationErrors + validationAlerts > 0
+                  ? `${validationErrors + validationAlerts} alertas`
+                  : 'Importar · Revisor · Histórico'}
+              </span>
+              {toolsExpanded ? (
+                <ChevronDown className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronRight className="w-3.5 h-3.5" />
+              )}
+            </span>
+          </button>
+
+          {toolsExpanded && (
+            <div className="px-4 pb-3 pt-1 grid grid-cols-2 gap-1.5 text-xs">
               <button
                 type="button"
                 onClick={() => handleNavTool('importar')}
-                className="text-left px-2.5 py-2 rounded-md border border-slate-200 hover:bg-slate-50 flex items-center gap-1.5 text-slate-800 font-medium"
+                className="text-left px-2.5 py-1.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 flex items-center gap-1.5 text-slate-800 font-medium"
               >
                 <FileUp className="w-3.5 h-3.5 text-slate-600 shrink-0" />
                 <span className="truncate">Importar texto</span>
@@ -469,7 +843,7 @@ export const SumarioAcessosPanel: React.FC<SumarioAcessosPanelProps> = ({
               <button
                 type="button"
                 onClick={() => handleNavTool('previa')}
-                className="text-left px-2.5 py-2 rounded-md border border-slate-200 hover:bg-slate-50 flex items-center gap-1.5 text-slate-800 font-medium"
+                className="text-left px-2.5 py-1.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 flex items-center gap-1.5 text-slate-800 font-medium"
               >
                 <Eye className="w-3.5 h-3.5 text-slate-600 shrink-0" />
                 <span className="truncate">Prévia A4</span>
@@ -477,7 +851,7 @@ export const SumarioAcessosPanel: React.FC<SumarioAcessosPanelProps> = ({
               <button
                 type="button"
                 onClick={() => handleNavTool('validacao')}
-                className="text-left px-2.5 py-2 rounded-md border border-slate-200 hover:bg-slate-50 flex items-center justify-between gap-1 text-slate-800"
+                className="text-left px-2.5 py-1.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-between gap-1 text-slate-800"
               >
                 <span className="inline-flex items-center gap-1.5 min-w-0 font-medium">
                   <ShieldCheck className="w-3.5 h-3.5 text-slate-600 shrink-0" />
@@ -500,7 +874,7 @@ export const SumarioAcessosPanel: React.FC<SumarioAcessosPanelProps> = ({
               <button
                 type="button"
                 onClick={() => handleNavTool('revisor')}
-                className="text-left px-2.5 py-2 rounded-md border border-slate-200 hover:bg-slate-50 flex items-center justify-between gap-1 text-slate-800"
+                className="text-left px-2.5 py-1.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-between gap-1 text-slate-800"
               >
                 <span className="inline-flex items-center gap-1.5 min-w-0 font-medium">
                   <SpellCheck className="w-3.5 h-3.5 text-slate-600 shrink-0" />
@@ -513,7 +887,7 @@ export const SumarioAcessosPanel: React.FC<SumarioAcessosPanelProps> = ({
               <button
                 type="button"
                 onClick={() => handleNavTool('checklist')}
-                className="text-left px-2.5 py-2 rounded-md border border-slate-200 hover:bg-slate-50 flex items-center justify-between gap-1 text-slate-800"
+                className="text-left px-2.5 py-1.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-between gap-1 text-slate-800"
               >
                 <span className="inline-flex items-center gap-1.5 min-w-0 font-medium">
                   <ClipboardCheck className="w-3.5 h-3.5 text-slate-600 shrink-0" />
@@ -526,7 +900,7 @@ export const SumarioAcessosPanel: React.FC<SumarioAcessosPanelProps> = ({
               <button
                 type="button"
                 onClick={() => handleNavTool('indice')}
-                className="text-left px-2.5 py-2 rounded-md border border-slate-200 hover:bg-slate-50 flex items-center justify-between gap-1 text-slate-800"
+                className="text-left px-2.5 py-1.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-between gap-1 text-slate-800"
               >
                 <span className="inline-flex items-center gap-1.5 min-w-0 font-medium">
                   <BookOpen className="w-3.5 h-3.5 text-slate-600 shrink-0" />
@@ -539,7 +913,7 @@ export const SumarioAcessosPanel: React.FC<SumarioAcessosPanelProps> = ({
               <button
                 type="button"
                 onClick={() => handleNavTool('historico')}
-                className="text-left px-2.5 py-2 rounded-md border border-slate-200 hover:bg-slate-50 flex items-center justify-between gap-1 text-slate-800"
+                className="text-left px-2.5 py-1.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-between gap-1 text-slate-800"
               >
                 <span className="inline-flex items-center gap-1.5 min-w-0 font-medium">
                   <History className="w-3.5 h-3.5 text-slate-600 shrink-0" />
@@ -552,7 +926,7 @@ export const SumarioAcessosPanel: React.FC<SumarioAcessosPanelProps> = ({
               <button
                 type="button"
                 onClick={() => handleNavTool('minutas')}
-                className="text-left px-2.5 py-2 rounded-md border border-slate-200 hover:bg-slate-50 flex items-center justify-between gap-1 text-slate-800"
+                className="text-left px-2.5 py-1.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-between gap-1 text-slate-800"
               >
                 <span className="inline-flex items-center gap-1.5 min-w-0 font-medium">
                   <FolderOpen className="w-3.5 h-3.5 text-slate-600 shrink-0" />
@@ -565,110 +939,17 @@ export const SumarioAcessosPanel: React.FC<SumarioAcessosPanelProps> = ({
               <button
                 type="button"
                 onClick={() => handleNavTool('drive')}
-                className="col-span-2 text-left px-2.5 py-2 rounded-md border border-slate-200 hover:bg-slate-50 flex items-center gap-1.5 text-slate-800 font-medium"
+                className="col-span-2 text-left px-2.5 py-1.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 flex items-center gap-1.5 text-slate-800 font-medium"
               >
                 <HardDrive className="w-3.5 h-3.5 text-slate-600 shrink-0" />
                 <span className="truncate">Salvar cópia no Google Drive</span>
               </button>
             </div>
-          </div>
-
-          {/* 3. Navegação pelos Artigos / Dispositivos */}
-          <div className="p-4 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                {isTech ? 'Itens e Seções' : 'Artigos e Divisões'}
-              </span>
-              <span className="text-[11px] text-slate-500 tabular-nums">
-                {outlineEntries.length} exibido(s)
-              </span>
-            </div>
-
-            {outlineEntries.length === 0 ? (
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-md text-xs text-slate-500">
-                Nenhum dispositivo encontrado para "{query}".
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {outlineEntries.map((entry) => (
-                  <div key={entry.art.id} className="space-y-1">
-                    {entry.headingsToShow.map((h) => (
-                      <button
-                        key={h.fieldKey}
-                        type="button"
-                        onClick={() => handleNavField(h.fieldKey)}
-                        className={`w-full text-left px-2 py-1 rounded hover:bg-slate-100 transition-colors block truncate ${
-                          h.kind === 'titulo'
-                            ? 'text-[11px] font-bold uppercase tracking-wide text-slate-900 mt-1.5'
-                            : h.kind === 'capitulo'
-                              ? 'text-[11px] font-semibold uppercase text-slate-700 pl-3'
-                              : 'text-[11px] font-medium text-slate-600 pl-4'
-                        }`}
-                      >
-                        {h.text}
-                      </button>
-                    ))}
-
-                    <div className="rounded-md border border-slate-200/90 bg-white hover:border-slate-300 transition-colors">
-                      <button
-                        type="button"
-                        onClick={() => handleNavField(`caput:${entry.art.id}`)}
-                        className="w-full text-left px-2.5 py-2 space-y-1"
-                      >
-                        <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="font-mono font-semibold text-slate-900 tabular-nums">
-                            {entry.artLabel}
-                          </span>
-                          <span className="text-[11px] text-slate-500 tabular-nums truncate">
-                            {[
-                              entry.art.incisos.length > 0
-                                ? `${entry.art.incisos.length} inc.`
-                                : '',
-                              entry.art.paragrafos.length > 0
-                                ? `${entry.art.paragrafos.length} §`
-                                : '',
-                              entry.findingsCount > 0
-                                ? `${entry.findingsCount} rev.`
-                                : '',
-                            ]
-                              .filter(Boolean)
-                              .join(' · ') || 'caput'}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-slate-600 line-clamp-2 leading-snug">
-                          {entry.art.caput.trim() || '(Caput vazio)'}
-                        </p>
-                      </button>
-
-                      {entry.paragrafosMeta.length > 0 && (
-                        <div className="px-2.5 pb-2 pt-1 border-t border-slate-100 space-y-0.5">
-                          {entry.paragrafosMeta.map((p) => (
-                            <button
-                              key={p.id}
-                              type="button"
-                              onClick={() => handleNavField(p.fieldKey)}
-                              className="w-full text-left px-1.5 py-1 rounded hover:bg-slate-50 flex items-baseline gap-1.5 text-[11px] text-slate-700"
-                            >
-                              <span className="font-mono font-medium text-slate-800 whitespace-nowrap shrink-0">
-                                {p.label}
-                              </span>
-                              <span className="truncate text-slate-500">
-                                {p.texto || '(vazio)'}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          )}
         </div>
 
         {/* Rodapé */}
-        <div className="px-4 py-3 border-t border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2 shrink-0">
+        <div className="px-4 py-3 border-t border-slate-200 bg-white flex items-center justify-between gap-2 shrink-0">
           <span className="text-[11px] text-slate-500 flex items-center gap-1">
             {validationErrors === 0 ? (
               <>

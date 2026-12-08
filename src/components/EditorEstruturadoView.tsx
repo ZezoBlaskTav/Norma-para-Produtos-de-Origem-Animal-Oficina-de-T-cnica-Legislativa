@@ -121,10 +121,12 @@ import {
   requestArtigoAssist,
 } from '../utils/artigoAssistant';
 import { ImportarTextoModal } from './ImportarTextoModal';
+import { ObservacoesAoLadoPanel } from './ObservacoesAoLadoPanel';
 import {
   EditorSectionId,
   EditorToolShortcutId,
   SumarioAcessosPanel,
+  buildDivisionOutlineTree,
 } from './SumarioAcessosPanel';
 import {
   ImportTextMode,
@@ -414,6 +416,9 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
   const [rightPaneMode, setRightPaneMode] = useState<
     'previa' | 'checklist' | 'indice' | 'revisor' | 'historico'
   >('previa');
+  const [sideObsPreference, setSideObsPreference] = useState<
+    'auto' | 'open' | 'closed'
+  >('auto');
   const [highlightReview, setHighlightReview] = useState(true);
   const [showInlineHints, setShowInlineHints] = useState(true);
   const [ignoredSignatures, setIgnoredSignatures] = useState<Set<string>>(() =>
@@ -454,6 +459,7 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
   const [validationPanelOpen, setValidationPanelOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [sumarioOpen, setSumarioOpen] = useState(false);
+  const [inlineDivisionsExpanded, setInlineDivisionsExpanded] = useState(true);
 
   const [driveCopyModalOpen, setDriveCopyModalOpen] = useState(false);
   const [driveHasSessionToken, setDriveHasSessionToken] = useState(false);
@@ -663,14 +669,64 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
     [activeCloudNormaId]
   );
 
+  const syncMarkIntoObservacoesText = useCallback(
+    (
+      currentObs: string,
+      fieldLabel: string | undefined,
+      rawText: string,
+      note?: string
+    ) => {
+      const cleanText = rawText.replace(/\s+/g, ' ').trim();
+      if (!cleanText) return currentObs;
+      const prefix = fieldLabel ? `[${fieldLabel}] ` : '';
+      const bullet = `• ${prefix}"${cleanText}"`;
+      const trimmedNote = note?.trim();
+      const fullEntry = trimmedNote ? `${bullet} — ${trimmedNote}` : bullet;
+      const lines = (currentObs || '')
+        .split('\n')
+        .filter((l) => l.trim().length > 0);
+      const existingIdx = lines.findIndex((line) => {
+        const t = line.trim();
+        return t === bullet || t.startsWith(`${bullet} —`);
+      });
+      if (existingIdx >= 0) {
+        lines[existingIdx] = fullEntry;
+      } else {
+        lines.push(fullEntry);
+      }
+      return lines.join('\n').slice(0, 4000);
+    },
+    []
+  );
+
+  const stripMarkFromObservacoesText = useCallback(
+    (currentObs: string, target: StoredEditorMark) => {
+      const cleanText = target.text.replace(/\s+/g, ' ').trim();
+      if (!cleanText) return currentObs;
+      const prefix = target.fieldLabel ? `[${target.fieldLabel}] ` : '';
+      const bullet = `• ${prefix}"${cleanText}"`;
+      const lines = (currentObs || '').split('\n');
+      const filtered = lines.filter((line) => {
+        const trimmed = line.trim();
+        return trimmed !== bullet && !trimmed.startsWith(`${bullet} —`);
+      });
+      return filtered.join('\n').trim();
+    },
+    []
+  );
+
   const handleAddFieldMark = useCallback(
     (
       fieldKey: string,
       fieldLabel: string,
       range: TextSelectionRange,
-      color: HighlightMarkColor
+      color: HighlightMarkColor,
+      options?: { note?: string; inObservacoes?: boolean }
     ) => {
       if (range.end <= range.start || !range.text) return;
+      const trimmedNote = options?.note?.trim();
+      const shouldIncludeObs =
+        Boolean(options?.inObservacoes) || Boolean(trimmedNote);
       updateMarksState((prev) => {
         const existingSame = prev.find(
           (m) =>
@@ -680,7 +736,24 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
         );
         if (existingSame) {
           return prev.map((m) =>
-            m.id === existingSame.id ? { ...m, color, fieldLabel } : m
+            m.id === existingSame.id
+              ? {
+                  ...m,
+                  color,
+                  fieldLabel,
+                  ...(options?.note !== undefined
+                    ? { note: trimmedNote || undefined }
+                    : {}),
+                  ...(options?.inObservacoes !== undefined || trimmedNote
+                    ? {
+                        inObservacoes:
+                          Boolean(options?.inObservacoes) ||
+                          Boolean(trimmedNote) ||
+                          m.inObservacoes,
+                      }
+                    : {}),
+                }
+              : m
           );
         }
         const newMark: StoredEditorMark = {
@@ -691,10 +764,15 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
           end: range.end,
           text: range.text,
           color,
+          ...(trimmedNote ? { note: trimmedNote } : {}),
+          ...(shouldIncludeObs ? { inObservacoes: true } : {}),
           createdAt: new Date().toISOString(),
         };
         return [...prev, newMark];
       });
+      if (shouldIncludeObs) {
+        setSideObsPreference((prev) => (prev === 'closed' ? 'open' : prev));
+      }
     },
     [updateMarksState]
   );
@@ -709,11 +787,95 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
     [handleSelectMarkColor, updateMarksState]
   );
 
+  const handleUpdateFieldMarkNote = useCallback(
+    (markId: string, rawNote: string) => {
+      const trimmed = rawNote.trim();
+      const targetMark = editorMarks.find((m) => m.id === markId);
+      updateMarksState((prev) =>
+        prev.map((m) =>
+          m.id === markId
+            ? {
+                ...m,
+                note: trimmed || undefined,
+                inObservacoes: Boolean(trimmed) || m.inObservacoes,
+              }
+            : m
+        )
+      );
+      if (targetMark && (trimmed || targetMark.inObservacoes)) {
+        const nextObs = syncMarkIntoObservacoesText(
+          doc.observacoes || '',
+          targetMark.fieldLabel,
+          targetMark.text,
+          trimmed || undefined
+        );
+        if (nextObs !== (doc.observacoes || '')) {
+          onChange({
+            ...doc,
+            observacoes: nextObs,
+            updatedAt: new Date().toISOString(),
+          });
+        }
+      }
+      if (trimmed) {
+        setSideObsPreference((prev) => (prev === 'closed' ? 'open' : prev));
+      }
+    },
+    [doc, editorMarks, onChange, syncMarkIntoObservacoesText, updateMarksState]
+  );
+
+  const handleToggleMarkInObservacoes = useCallback(
+    (markId: string, inObservacoes: boolean) => {
+      const targetMark = editorMarks.find((m) => m.id === markId);
+      updateMarksState((prev) =>
+        prev.map((m) =>
+          m.id === markId
+            ? {
+                ...m,
+                inObservacoes: inObservacoes || undefined,
+                ...(inObservacoes ? {} : { note: undefined }),
+              }
+            : m
+        )
+      );
+      if (targetMark && !inObservacoes) {
+        const nextObs = stripMarkFromObservacoesText(
+          doc.observacoes || '',
+          targetMark
+        );
+        if (nextObs !== (doc.observacoes || '').trim()) {
+          onChange({
+            ...doc,
+            observacoes: nextObs,
+            updatedAt: new Date().toISOString(),
+          });
+        }
+      } else if (inObservacoes) {
+        setSideObsPreference((prev) => (prev === 'closed' ? 'open' : prev));
+      }
+    },
+    [doc, editorMarks, onChange, stripMarkFromObservacoesText, updateMarksState]
+  );
+
   const handleRemoveFieldMark = useCallback(
     (markId: string) => {
+      const targetMark = editorMarks.find((m) => m.id === markId);
       updateMarksState((prev) => prev.filter((m) => m.id !== markId));
+      if (targetMark && (targetMark.inObservacoes || targetMark.note?.trim())) {
+        const nextObs = stripMarkFromObservacoesText(
+          doc.observacoes || '',
+          targetMark
+        );
+        if (nextObs !== (doc.observacoes || '').trim()) {
+          onChange({
+            ...doc,
+            observacoes: nextObs,
+            updatedAt: new Date().toISOString(),
+          });
+        }
+      }
     },
-    [updateMarksState]
+    [doc, editorMarks, onChange, stripMarkFromObservacoesText, updateMarksState]
   );
 
   const handleClearAllFieldMarks = useCallback(() => {
@@ -766,6 +928,73 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
       divisionGroups.every((g) => Boolean(collapsedTitulos[g.key])),
     [hasDivisionsInDoc, divisionGroups, collapsedTitulos]
   );
+
+  const divisionOutlineSummary = useMemo(
+    () => buildDivisionOutlineTree(doc.artigos, isTech),
+    [doc.artigos, isTech]
+  );
+
+  const inlineDivisionQuickLinks = useMemo(() => {
+    const items: Array<{
+      id: string;
+      kind: 'titulo' | 'capitulo' | 'secao' | 'subsecao' | 'iniciais';
+      label: string;
+      fieldKey: string;
+      compactRangeLabel: string;
+      articleCount: number;
+      parentTituloId?: string;
+    }> = [];
+
+    const hasTitOrCap =
+      divisionOutlineSummary.titulosCount > 0 ||
+      divisionOutlineSummary.capitulosCount > 0;
+
+    for (const root of divisionOutlineSummary.roots) {
+      if (root.kind === 'titulo') {
+        items.push({
+          id: root.id,
+          kind: root.kind,
+          label: root.label,
+          fieldKey: root.fieldKey,
+          compactRangeLabel: root.compactRangeLabel,
+          articleCount: root.articleCount,
+        });
+        for (const child of root.children) {
+          if (child.kind === 'capitulo') {
+            items.push({
+              id: child.id,
+              kind: child.kind,
+              label: child.label,
+              fieldKey: child.fieldKey,
+              compactRangeLabel: child.compactRangeLabel,
+              articleCount: child.articleCount,
+              parentTituloId: root.id,
+            });
+          }
+        }
+      } else if (root.kind === 'capitulo') {
+        items.push({
+          id: root.id,
+          kind: root.kind,
+          label: root.label,
+          fieldKey: root.fieldKey,
+          compactRangeLabel: root.compactRangeLabel,
+          articleCount: root.articleCount,
+        });
+      } else if (!hasTitOrCap && (root.kind === 'secao' || root.kind === 'subsecao')) {
+        items.push({
+          id: root.id,
+          kind: root.kind,
+          label: root.label,
+          fieldKey: root.fieldKey,
+          compactRangeLabel: root.compactRangeLabel,
+          articleCount: root.articleCount,
+        });
+      }
+    }
+
+    return items;
+  }, [divisionOutlineSummary]);
 
   const fundamentoSpans = useMemo(() => {
     const spans: Array<{ text: string; offset: number }> = [];
@@ -2737,6 +2966,47 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
     setIgnoredSignatures(empty);
   };
 
+  const scrollPreviewToField = (fieldKey: string, markId?: string) => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (markId) {
+          const markEl = document.querySelector(
+            `[data-user-mark-id="${CSS.escape(markId)}"]`
+          );
+          if (markEl) {
+            markEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            return;
+          }
+        }
+        const previewEl = document.querySelector(
+          `[data-preview-field="${CSS.escape(fieldKey)}"]`
+        );
+        if (previewEl) {
+          previewEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return;
+        }
+        const parts = fieldKey.split(':');
+        if (parts.length >= 3 && parts[0].startsWith('par-')) {
+          const parEl = document.querySelector(
+            `[data-preview-field="${CSS.escape(`paragrafo:${parts[1]}:${parts[2]}`)}"]`
+          );
+          if (parEl) {
+            parEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            return;
+          }
+        }
+        if (parts.length >= 2) {
+          const caputEl = document.querySelector(
+            `[data-preview-field="${CSS.escape(`caput:${parts[1]}`)}"]`
+          );
+          if (caputEl) {
+            caputEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        }
+      });
+    });
+  };
+
   const handleLocateField = (fieldKey: string) => {
     if (layoutMode === 'previa') {
       setLayoutMode('dividido');
@@ -2794,8 +3064,36 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
             input.focus();
           }
         }
+        const previewEl = document.querySelector(
+          `[data-preview-field="${CSS.escape(fieldKey)}"]`
+        );
+        if (previewEl) {
+          previewEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
       });
     });
+  };
+
+  const handleLocateFromSumario = (fieldKey: string) => {
+    const isPreviewField =
+      fieldKey === 'ementa' ||
+      fieldKey === 'autoridade' ||
+      fieldKey === 'fundamentoLegal' ||
+      fieldKey === 'localAssinatura' ||
+      fieldKey.startsWith('titulo:') ||
+      fieldKey.startsWith('capitulo:') ||
+      fieldKey.startsWith('secao:') ||
+      fieldKey.startsWith('subsecao:') ||
+      fieldKey.startsWith('caput:') ||
+      fieldKey.startsWith('paragrafo:');
+
+    if (layoutMode === 'previa' && isPreviewField) {
+      setRightPaneMode('previa');
+      scrollPreviewToField(fieldKey);
+      return;
+    }
+
+    handleLocateField(fieldKey);
   };
 
   const handleOpenChecklist = () => {
@@ -2926,54 +3224,100 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
     }
   };
 
+  const handleLocateMark = (mark: StoredEditorMark) => {
+    if (layoutMode === 'previa') {
+      setRightPaneMode('previa');
+      scrollPreviewToField(mark.fieldKey, mark.id);
+      return;
+    }
+    handleLocateField(mark.fieldKey);
+    scrollPreviewToField(mark.fieldKey, mark.id);
+  };
+
   const handleAddToObservacoes = useCallback(
-    (rawText: string, fieldLabel?: string) => {
-      const cleanText = rawText.replace(/\s+/g, ' ').trim();
-      if (!cleanText) return;
-      const prefix = fieldLabel ? `[${fieldLabel}] ` : '';
-      const entry = `• ${prefix}"${cleanText}"`;
-      const currentObs = (doc.observacoes || '').trim();
-      if (currentObs.includes(entry)) return;
-      const nextObs = (currentObs ? `${currentObs}\n${entry}` : entry).slice(
-        0,
-        4000
+    (rawText: string, fieldLabel?: string, note?: string) => {
+      const nextObs = syncMarkIntoObservacoesText(
+        doc.observacoes || '',
+        fieldLabel,
+        rawText,
+        note
       );
-      onChange({
-        ...doc,
-        observacoes: nextObs,
-        updatedAt: new Date().toISOString(),
-      });
+      if (nextObs !== (doc.observacoes || '')) {
+        onChange({
+          ...doc,
+          observacoes: nextObs,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      setSideObsPreference((prev) => (prev === 'closed' ? 'open' : prev));
     },
-    [doc, onChange]
+    [doc, onChange, syncMarkIntoObservacoesText]
   );
 
   const handleSendAllMarksToObservacoes = useCallback(() => {
     if (editorMarks.length === 0) return;
     let nextObs = (doc.observacoes || '').trim();
     for (const m of editorMarks) {
-      const cleanText = m.text.replace(/\s+/g, ' ').trim();
-      if (!cleanText) continue;
-      const entry = `• [${m.fieldLabel}] "${cleanText}"`;
-      if (!nextObs.includes(entry)) {
-        nextObs = nextObs ? `${nextObs}\n${entry}` : entry;
-      }
+      nextObs = syncMarkIntoObservacoesText(
+        nextObs,
+        m.fieldLabel,
+        m.text,
+        m.note
+      );
     }
+    updateMarksState((prev) =>
+      prev.map((m) => ({ ...m, inObservacoes: true }))
+    );
     onChange({
       ...doc,
       observacoes: nextObs.slice(0, 4000),
       updatedAt: new Date().toISOString(),
     });
+    setSideObsPreference('open');
     handleOpenObservacoes();
-  }, [editorMarks, doc, onChange, handleOpenObservacoes]);
+  }, [
+    editorMarks,
+    doc,
+    onChange,
+    syncMarkIntoObservacoesText,
+    updateMarksState,
+    handleOpenObservacoes,
+  ]);
 
   const getFieldMarkProps = (fieldKey: string, fieldLabel: string) => ({
     fieldLabel,
     markedRanges: marksByField[fieldKey] || [],
     defaultMarkColor: markColor,
     onSelectMarkColor: handleSelectMarkColor,
-    onAddMark: (range: TextSelectionRange, color: HighlightMarkColor) =>
-      handleAddFieldMark(fieldKey, fieldLabel, range, color),
+    onAddMark: (
+      range: TextSelectionRange,
+      color: HighlightMarkColor,
+      options?: { note?: string; inObservacoes?: boolean }
+    ) => handleAddFieldMark(fieldKey, fieldLabel, range, color, options),
     onUpdateMarkColor: handleUpdateFieldMarkColor,
+    onUpdateMarkNote: handleUpdateFieldMarkNote,
+    onRemoveMark: handleRemoveFieldMark,
+    onAddToObservacoes: handleAddToObservacoes,
+    onOpenObservacoes: handleOpenObservacoes,
+  });
+
+  const getPreviewMarkProps = (
+    fieldKey: string,
+    fieldLabel: string,
+    rawText?: string
+  ) => ({
+    markedRanges: marksByField[fieldKey] || [],
+    rawText,
+    fieldLabel,
+    defaultMarkColor: markColor,
+    onSelectMarkColor: handleSelectMarkColor,
+    onAddMark: (
+      range: TextSelectionRange,
+      color: HighlightMarkColor,
+      options?: { note?: string; inObservacoes?: boolean }
+    ) => handleAddFieldMark(fieldKey, fieldLabel, range, color, options),
+    onUpdateMarkColor: handleUpdateFieldMarkColor,
+    onUpdateMarkNote: handleUpdateFieldMarkNote,
     onRemoveMark: handleRemoveFieldMark,
     onAddToObservacoes: handleAddToObservacoes,
     onOpenObservacoes: handleOpenObservacoes,
@@ -3146,6 +3490,34 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
       </div>
     );
   };
+
+  const sideObsCount = useMemo(() => {
+    const obsMarks = editorMarks.filter(
+      (m) => Boolean(m.note?.trim()) || Boolean(m.inObservacoes)
+    );
+    const rawLines = (doc.observacoes || '')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (rawLines.length === 0) return obsMarks.length;
+    const obsPrefixes = obsMarks.map((m) => {
+      const clean = m.text.replace(/\s+/g, ' ').trim();
+      const pref = m.fieldLabel ? `[${m.fieldLabel}] ` : '';
+      return `• ${pref}"${clean}"`;
+    });
+    const generalCount = rawLines.filter(
+      (line) =>
+        !obsPrefixes.some(
+          (pref) => line === pref || line.startsWith(`${pref} —`)
+        )
+    ).length;
+    return obsMarks.length + generalCount;
+  }, [editorMarks, doc.observacoes]);
+
+  const showSideObs =
+    rightPaneMode === 'previa' &&
+    (sideObsPreference === 'open' ||
+      (sideObsPreference === 'auto' && sideObsCount > 0));
 
   const showEditor = layoutMode === 'dividido' || layoutMode === 'editor';
   const showPreview = layoutMode === 'dividido' || layoutMode === 'previa';
@@ -3332,7 +3704,7 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
               type="button"
               onClick={() => setSumarioOpen(true)}
               aria-expanded={sumarioOpen}
-              title="Abrir Sumário de Acessos para navegar por seções, ferramentas e artigos"
+              title="Abrir Sumário de Títulos e Capítulos para acesso rápido"
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 ${
                 sumarioOpen
                   ? 'bg-slate-900 text-white border-slate-900'
@@ -3793,14 +4165,20 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
         className={
           layoutMode === 'dividido'
             ? 'grid grid-cols-1 lg:grid-cols-12 gap-5 xl:gap-6 items-start'
-            : 'max-w-5xl mx-auto space-y-5'
+            : showSideObs
+              ? 'max-w-6xl mx-auto space-y-5'
+              : 'max-w-5xl mx-auto space-y-5'
         }
       >
         {/* Coluna Esquerda: Edição Estruturada */}
         {showEditor && (
           <div
             className={`no-print space-y-4 lg:space-y-5 ${
-              layoutMode === 'dividido' ? 'lg:col-span-6' : ''
+              layoutMode === 'dividido'
+                ? showSideObs
+                  ? 'lg:col-span-5'
+                  : 'lg:col-span-6'
+                : ''
             }`}
           >
             {/* Barra de Marcação nas Caixas de Edição e Acesso às Observações */}
@@ -3808,11 +4186,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 font-medium text-slate-800 whitespace-nowrap">
                   <Highlighter className="w-3.5 h-3.5 text-slate-600 shrink-0" />
-                  <span>Marcação nas caixas:</span>
+                  <span>Marcação:</span>
                 </span>
                 <div
                   role="group"
-                  aria-label="Cor padrão da marcação nas caixas de edição"
+                  aria-label="Cor padrão da marcação no editor e no texto"
                   className="inline-flex items-center gap-1.5"
                 >
                   {HIGHLIGHT_MARK_COLOR_ORDER.map((colorKey) => {
@@ -3865,7 +4243,7 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                   </>
                 ) : (
                   <span className="text-[11px] text-slate-500 hidden sm:inline">
-                    Selecione texto em qualquer caixa para marcar
+                    Selecione texto no editor ou na prévia para marcar
                   </span>
                 )}
                 <button
@@ -3889,74 +4267,127 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
               </div>
             </div>
 
-            {/* Sumário Compacto de Acesso Rápido no Editor */}
+            {/* Sumário de Acessos Rápidos (Partes + Títulos e Capítulos) */}
             <nav
               aria-label="Sumário de acessos rápidos do editor"
-              className="bg-white border border-slate-200 rounded-lg px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600"
+              className="bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 space-y-2 text-xs text-slate-600"
             >
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800 whitespace-nowrap">
-                  <ListTree className="w-3.5 h-3.5 text-slate-600 shrink-0" />
-                  <span>Acessos:</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleJumpToSection('preliminar', 'numero')}
-                  className="hover:text-slate-950 hover:underline underline-offset-2 whitespace-nowrap"
-                >
-                  1. Preliminar
-                </button>
-                <span aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  onClick={() => handleJumpToSection('normativa')}
-                  className="hover:text-slate-950 hover:underline underline-offset-2 tabular-nums whitespace-nowrap"
-                >
-                  2. Corpo ({doc.artigos.length}{' '}
-                  {isTech ? 'itens' : 'arts.'})
-                </button>
-                <span aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  onClick={() => handleJumpToSection('final', 'vigencia')}
-                  className="hover:text-slate-950 hover:underline underline-offset-2 whitespace-nowrap"
-                >
-                  3. Parte Final
-                </button>
-                <span aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  onClick={() => handleJumpToSection('imagens')}
-                  className="hover:text-slate-950 hover:underline underline-offset-2 tabular-nums whitespace-nowrap"
-                >
-                  4. Imagens ({validImagesCount})
-                </button>
-                <span aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  onClick={handleOpenObservacoes}
-                  className="hover:text-slate-950 hover:underline underline-offset-2 whitespace-nowrap"
-                >
-                  5. Obs.
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800 whitespace-nowrap">
+                    <ListTree className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                    <span>Acessos:</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleJumpToSection('preliminar', 'numero')}
+                    className="hover:text-slate-950 hover:underline underline-offset-2 whitespace-nowrap"
+                  >
+                    1. Preliminar
+                  </button>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => handleJumpToSection('normativa')}
+                    className="hover:text-slate-950 hover:underline underline-offset-2 tabular-nums whitespace-nowrap"
+                  >
+                    2. Corpo ({doc.artigos.length}{' '}
+                    {isTech ? 'itens' : 'arts.'})
+                  </button>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => handleJumpToSection('final', 'vigencia')}
+                    className="hover:text-slate-950 hover:underline underline-offset-2 whitespace-nowrap"
+                  >
+                    3. Parte Final
+                  </button>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => handleJumpToSection('imagens')}
+                    className="hover:text-slate-950 hover:underline underline-offset-2 tabular-nums whitespace-nowrap"
+                  >
+                    4. Imagens ({validImagesCount})
+                  </button>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={handleOpenObservacoes}
+                    className="hover:text-slate-950 hover:underline underline-offset-2 whitespace-nowrap"
+                  >
+                    5. Obs.
+                  </button>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setImportModalOpen(true)}
+                    className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded transition-colors whitespace-nowrap"
+                  >
+                    <FileUp className="w-3 h-3 shrink-0" />
+                    <span>Importar texto</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSumarioOpen(true)}
+                    className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded transition-colors whitespace-nowrap"
+                  >
+                    <ListTree className="w-3 h-3 shrink-0" />
+                    <span>Sumário completo</span>
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setImportModalOpen(true)}
-                  className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded transition-colors whitespace-nowrap"
-                >
-                  <FileUp className="w-3 h-3 shrink-0" />
-                  <span>Importar texto</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSumarioOpen(true)}
-                  className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded transition-colors whitespace-nowrap"
-                >
-                  <ListTree className="w-3 h-3 shrink-0" />
-                  <span>Sumário completo</span>
-                </button>
+
+              <div className="pt-2 border-t border-slate-100">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setInlineDivisionsExpanded((v) => !v)}
+                    aria-expanded={inlineDivisionsExpanded}
+                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 hover:text-slate-950"
+                  >
+                    {inlineDivisionsExpanded ? (
+                      <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    )}
+                    <span className="tabular-nums">
+                      {isTech
+                        ? `Seções da norma (${inlineDivisionQuickLinks.length})`
+                        : `Títulos e Capítulos (${inlineDivisionQuickLinks.length})`}
+                    </span>
+                  </button>
+                  {inlineDivisionQuickLinks.length === 0 && (
+                    <span className="text-[11px] text-slate-400">
+                      Use + Título / + Capítulo nos artigos para estruturar o sumário
+                    </span>
+                  )}
+                </div>
+
+                {inlineDivisionsExpanded && inlineDivisionQuickLinks.length > 0 && (
+                  <div className="mt-2 max-h-36 overflow-y-auto custom-scrollbar pr-1 space-y-1">
+                    {inlineDivisionQuickLinks.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleLocateFromSumario(item.fieldKey)}
+                        className={`w-full text-left px-2 py-1 rounded hover:bg-slate-100 transition-colors flex items-baseline justify-between gap-2 ${
+                          item.kind === 'titulo'
+                            ? 'font-semibold text-slate-900 bg-slate-50/70'
+                            : item.parentTituloId
+                              ? 'pl-5 text-slate-700 border-l border-slate-200 ml-1.5'
+                              : 'text-slate-800 font-medium'
+                        }`}
+                      >
+                        <span className="truncate text-[11px]">{item.label}</span>
+                        <span className="text-[11px] font-mono tabular-nums text-slate-500 shrink-0">
+                          {item.compactRangeLabel}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </nav>
 
@@ -7215,7 +7646,7 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                     <span>5. Observações Internas da Minuta</span>
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Notas de trabalho e trechos enviados das caixas de edição — não aparecem na Prévia Oficial nem nas exportações
+                    Notas de trabalho e trechos marcados — também exibidos ao lado do texto na Prévia Oficial (não saem na impressão nem nas exportações)
                   </p>
                 </div>
                 <button
@@ -7276,7 +7707,9 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
           <div
             className={`space-y-3 print-scroll-container ${
               layoutMode === 'dividido'
-                ? 'lg:col-span-6 lg:sticky lg:top-[5.25rem] lg:max-h-[calc(100vh-6.25rem)] lg:flex lg:flex-col'
+                ? `${
+                    showSideObs ? 'lg:col-span-7' : 'lg:col-span-6'
+                  } lg:sticky lg:top-[5.25rem] lg:max-h-[calc(100vh-6.25rem)] lg:flex lg:flex-col`
                 : ''
             }`}
           >
@@ -7356,19 +7789,39 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
 
                 <div className="flex flex-wrap items-center gap-2">
                   {rightPaneMode === 'previa' && (
-                    <button
-                      type="button"
-                      onClick={() => setHighlightReview((v) => !v)}
-                      title="Destacar desvios ortográficos, gramaticais e de linguagem jurídica na prévia"
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap ${
-                        highlightReview
-                          ? 'bg-slate-900 text-white border-slate-900'
-                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                      }`}
-                    >
-                      <Highlighter className="w-3.5 h-3.5" />
-                      <span>Realce</span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setHighlightReview((v) => !v)}
+                        title="Destacar desvios ortográficos, gramaticais e de linguagem jurídica na prévia"
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap ${
+                          highlightReview
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                        }`}
+                      >
+                        <Highlighter className="w-3.5 h-3.5" />
+                        <span>Realce</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSideObsPreference(showSideObs ? 'closed' : 'open')
+                        }
+                        title="Exibir ou ocultar coluna de observações ao lado do texto"
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap ${
+                          showSideObs
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                        }`}
+                      >
+                        <MessageSquareText className="w-3.5 h-3.5" />
+                        <span className="tabular-nums">
+                          Obs. ao lado
+                          {sideObsCount > 0 ? ` (${sideObsCount})` : ''}
+                        </span>
+                      </button>
+                    </>
                   )}
                   <button
                     type="button"
@@ -7434,6 +7887,75 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                         <span>Alertas nos campos</span>
                       </label>
                     </div>
+                  </div>
+                )}
+
+              {rightPaneMode === 'previa' &&
+                (layoutMode === 'previa' || editorMarks.length > 0) && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs text-slate-600">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-medium text-slate-700 whitespace-nowrap">
+                        <Highlighter className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                        <span>Marcação no texto:</span>
+                      </span>
+                      {layoutMode === 'previa' && (
+                        <div
+                          role="group"
+                          aria-label="Cor de marcação no texto"
+                          className="inline-flex items-center gap-1.5"
+                        >
+                          {HIGHLIGHT_MARK_COLOR_ORDER.map((colorKey) => {
+                            const meta = HIGHLIGHT_MARK_COLORS[colorKey];
+                            const isActive = markColor === colorKey;
+                            return (
+                              <button
+                                key={colorKey}
+                                type="button"
+                                onClick={() => handleSelectMarkColor(colorKey)}
+                                aria-label={`Cor de marcação: ${meta.label}`}
+                                aria-pressed={isActive}
+                                title={`Cor padrão: ${meta.label}`}
+                                className={`w-3.5 h-3.5 rounded-xs border transition-transform ${meta.swatchClass} ${
+                                  isActive
+                                    ? 'ring-2 ring-slate-900 ring-offset-1 scale-105'
+                                    : 'opacity-80 hover:opacity-100'
+                                }`}
+                              />
+                            );
+                          })}
+                        </div>
+                      )}
+                      {editorMarks.length > 0 ? (
+                        <span className="tabular-nums text-slate-600">
+                          {editorMarks.length}{' '}
+                          {editorMarks.length === 1
+                            ? 'trecho marcado'
+                            : 'trechos marcados'}
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-slate-500">
+                          Selecione um trecho no texto abaixo para marcar
+                        </span>
+                      )}
+                    </div>
+                    {editorMarks.length > 0 && (
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={handleSendAllMarksToObservacoes}
+                          className="text-xs font-medium text-slate-800 hover:text-slate-950 underline underline-offset-2 whitespace-nowrap"
+                        >
+                          Enviar às obs.
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleClearAllFieldMarks}
+                          className="text-xs text-slate-500 hover:text-red-700 whitespace-nowrap"
+                        >
+                          Limpar
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
             </div>
@@ -7545,8 +8067,21 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                 onRestoreSingleArtigo={handleRestoreSingleArtigo}
               />
             ) : (
+              <div
+                className={
+                  showSideObs
+                    ? layoutMode === 'dividido'
+                      ? 'grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_220px] xl:grid-cols-[minmax(0,1fr)_250px] gap-3 items-start'
+                      : 'grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-4 items-start'
+                    : ''
+                }
+              >
               <article
-                className={`print-sheet bg-white border border-slate-200 rounded-xl p-6 sm:p-8 xl:p-10 2xl:p-12 text-slate-900 leading-relaxed ${
+                className={`print-sheet bg-white border border-slate-200 rounded-xl ${
+                  showSideObs && layoutMode === 'dividido'
+                    ? 'p-4 sm:p-6 xl:p-7'
+                    : 'p-6 sm:p-8 xl:p-10 2xl:p-12'
+                } text-slate-900 leading-relaxed ${
                   isTech ? 'font-sans' : 'font-serif'
                 }`}
               >
@@ -7582,7 +8117,10 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                         </div>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 border-b border-slate-300">
-                        <div className="px-3 py-2 sm:border-r border-slate-300">
+                        <div
+                          data-preview-field="autoridade"
+                          className="px-3 py-2 sm:border-r border-slate-300"
+                        >
                           <span className="font-semibold text-slate-700">
                             Responsável Técnico:{' '}
                           </span>
@@ -7596,6 +8134,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                             enabled={highlightReview}
                             selectedFindingId={selectedFindingId}
                             onSelectFinding={(f) => setSelectedFindingId(f.id)}
+                            {...getPreviewMarkProps(
+                              'autoridade',
+                              'Responsável Técnico',
+                              doc.autoridade
+                            )}
                           />
                         </div>
                         <div className="px-3 py-2 border-t sm:border-t-0 border-slate-300">
@@ -7612,7 +8155,10 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                         </div>
                       </div>
                       {doc.fundamentoLegal.trim() && (
-                        <div className="px-3 py-2 border-b border-slate-300">
+                        <div
+                          data-preview-field="fundamentoLegal"
+                          className="px-3 py-2 border-b border-slate-300"
+                        >
                           <span className="font-semibold text-slate-700">
                             Normas de Referência:{' '}
                           </span>
@@ -7630,11 +8176,19 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                             enabled={highlightReview}
                             selectedFindingId={selectedFindingId}
                             onSelectFinding={(f) => setSelectedFindingId(f.id)}
+                            {...getPreviewMarkProps(
+                              'fundamentoLegal',
+                              'Normas de Referência',
+                              doc.fundamentoLegal
+                            )}
                           />
                         </div>
                       )}
                       {doc.ementa.trim() && (
-                        <div className="px-3 py-2.5 bg-slate-50/70">
+                        <div
+                          data-preview-field="ementa"
+                          className="px-3 py-2.5 bg-slate-50/70"
+                        >
                           <span className="font-semibold text-slate-700">
                             Objetivo / Escopo:{' '}
                           </span>
@@ -7647,6 +8201,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                             enabled={highlightReview}
                             selectedFindingId={selectedFindingId}
                             onSelectFinding={(f) => setSelectedFindingId(f.id)}
+                            {...getPreviewMarkProps(
+                              'ementa',
+                              'Objetivo / Escopo',
+                              doc.ementa
+                            )}
                           />
                         </div>
                       )}
@@ -7696,6 +8255,7 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                   {layout?.headings.map((heading) => (
                                     <div
                                       key={heading.fieldKey}
+                                      data-preview-field={heading.fieldKey}
                                       className={
                                         heading.kind === 'titulo'
                                           ? 'font-bold text-sm uppercase text-slate-900 pt-3 pb-0.5 border-b border-slate-200'
@@ -7717,11 +8277,20 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                         onSelectFinding={(f) =>
                                           setSelectedFindingId(f.id)
                                         }
+                                        {...getPreviewMarkProps(
+                                          heading.fieldKey,
+                                          `${DIVISION_KIND_SINGULAR[heading.kind]} (${itemLabel.replace(/\.$/, '')})`,
+                                          getDocFieldText(doc, heading.fieldKey) ??
+                                            heading.rawText
+                                        )}
                                       />
                                     </div>
                                   ))}
 
-                                  <p className="whitespace-pre-line">
+                                  <p
+                                    data-preview-field={`caput:${art.id}`}
+                                    className="whitespace-pre-line"
+                                  >
                                     <span className="font-semibold">
                                       {itemLabel}
                                     </span>{' '}
@@ -7738,6 +8307,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                       onSelectFinding={(f) =>
                                         setSelectedFindingId(f.id)
                                       }
+                                      {...getPreviewMarkProps(
+                                        `caput:${art.id}`,
+                                        `${itemLabel.replace(/\.$/, '')} (texto)`,
+                                        art.caput
+                                      )}
                                     />
                                   </p>
 
@@ -7774,6 +8348,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                             onSelectFinding={(f) =>
                                               setSelectedFindingId(f.id)
                                             }
+                                            {...getPreviewMarkProps(
+                                              `inciso:${art.id}:${inc.id}`,
+                                              `${itemLabel.replace(/\.$/, '')}, alínea "${toLetter(iIdx)}"`,
+                                              inc.texto
+                                            )}
                                           />
                                         </p>
                                         {inc.alineas.map((al, alIdx) => {
@@ -7814,6 +8393,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                                   onSelectFinding={(f) =>
                                                     setSelectedFindingId(f.id)
                                                   }
+                                                  {...getPreviewMarkProps(
+                                                    `alinea:${art.id}:${inc.id}:${al.id}`,
+                                                    `${itemLabel.replace(/\.$/, '')}, alínea "${toLetter(iIdx)}", subitem`,
+                                                    al.texto
+                                                  )}
                                                 />
                                               </p>
                                               {alItens.map((it, itIdx) => {
@@ -7861,6 +8445,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                                             f.id
                                                           )
                                                         }
+                                                        {...getPreviewMarkProps(
+                                                          `item:${art.id}:${inc.id}:${al.id}:${it.id}`,
+                                                          `${itemLabel.replace(/\.$/, '')}, item ${itIdx + 1}`,
+                                                          it.texto
+                                                        )}
                                                       />
                                                     </p>
                                                     {itSubs.map(
@@ -7914,6 +8503,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                                                   f.id
                                                                 )
                                                               }
+                                                              {...getPreviewMarkProps(
+                                                                `subitem:${art.id}:${inc.id}:${al.id}:${it.id}:${sub.id}`,
+                                                                `${itemLabel.replace(/\.$/, '')}, subitem ${itIdx + 1}.${subIdx + 1}`,
+                                                                sub.texto
+                                                              )}
                                                             />
                                                           </p>
                                                         );
@@ -7953,7 +8547,10 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
 
                                     return (
                                       <div key={par.id} className="space-y-1.5">
-                                        <p className="whitespace-pre-line">
+                                        <p
+                                          data-preview-field={`paragrafo:${art.id}:${par.id}`}
+                                          className="whitespace-pre-line"
+                                        >
                                           <span className="font-semibold">
                                             {subLabel}
                                           </span>{' '}
@@ -7972,6 +8569,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                             onSelectFinding={(f) =>
                                               setSelectedFindingId(f.id)
                                             }
+                                            {...getPreviewMarkProps(
+                                              `paragrafo:${art.id}:${par.id}`,
+                                              `${itemLabel.replace(/\.$/, '')}, subitem ${subLabel}`,
+                                              par.texto
+                                            )}
                                           />
                                         </p>
 
@@ -8012,6 +8614,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                                   onSelectFinding={(f) =>
                                                     setSelectedFindingId(f.id)
                                                   }
+                                                  {...getPreviewMarkProps(
+                                                    `par_inciso:${art.id}:${par.id}:${inc.id}`,
+                                                    `${subLabel}, alínea "${toLetter(iIdx)}"`,
+                                                    inc.texto
+                                                  )}
                                                 />
                                               </p>
                                               {inc.alineas.map((al, alIdx) => {
@@ -8058,6 +8665,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                                             f.id
                                                           )
                                                         }
+                                                        {...getPreviewMarkProps(
+                                                          `par_alinea:${art.id}:${par.id}:${inc.id}:${al.id}`,
+                                                          `${subLabel}, alínea "${toLetter(iIdx)}", subitem`,
+                                                          al.texto
+                                                        )}
                                                       />
                                                     </p>
                                                     {alItens.map(
@@ -8115,6 +8727,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                                                     f.id
                                                                   )
                                                                 }
+                                                                {...getPreviewMarkProps(
+                                                                  `par_item:${art.id}:${par.id}:${inc.id}:${al.id}:${it.id}`,
+                                                                  `${subLabel}, item ${itIdx + 1}`,
+                                                                  it.texto
+                                                                )}
                                                               />
                                                             </p>
                                                             {itSubs.map(
@@ -8171,6 +8788,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                                                           f.id
                                                                         )
                                                                       }
+                                                                      {...getPreviewMarkProps(
+                                                                        `par_subitem:${art.id}:${par.id}:${inc.id}:${al.id}:${it.id}:${sub.id}`,
+                                                                        `${subLabel}, subitem ${itIdx + 1}.${subIdx + 1}`,
+                                                                        sub.texto
+                                                                      )}
                                                                     />
                                                                   </p>
                                                                 );
@@ -8249,6 +8871,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                           onSelectFinding={(f) =>
                                             setSelectedFindingId(f.id)
                                           }
+                                          {...getPreviewMarkProps(
+                                            `revogacao:${revEntries[0].idx}`,
+                                            `Revogação #${revEntries[0].idx + 1}`,
+                                            revEntries[0].raw
+                                          )}
                                         />
                                       </p>
                                     ) : (
@@ -8281,6 +8908,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                               onSelectFinding={(f) =>
                                                 setSelectedFindingId(f.id)
                                               }
+                                              {...getPreviewMarkProps(
+                                                `revogacao:${item.idx}`,
+                                                `Revogação #${item.idx + 1}`,
+                                                item.raw
+                                              )}
                                             />
                                           </p>
                                         ))}
@@ -8325,6 +8957,7 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
 
                 {doc.ementa.trim() && (
                   <p
+                    data-preview-field="ementa"
                     className={
                       isWideEmenta
                         ? 'text-sm leading-relaxed text-center italic border-y border-slate-300 py-3 px-4 mb-6'
@@ -8340,12 +8973,16 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                       enabled={highlightReview}
                       selectedFindingId={selectedFindingId}
                       onSelectFinding={(f) => setSelectedFindingId(f.id)}
+                      {...getPreviewMarkProps('ementa', 'Ementa', doc.ementa)}
                     />
                   </p>
                 )}
 
                 {/* Preâmbulo preservando múltiplos CONSIDERANDOs / parágrafos e sanção legislativa */}
-                <div className="space-y-3 text-sm text-justify mb-6">
+                <div
+                  data-preview-field="fundamentoLegal"
+                  className="space-y-3 text-sm text-justify mb-6"
+                >
                   {(() => {
                     const pre = formatPreambuloParts(doc);
                     const fundFindings =
@@ -8358,7 +8995,10 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                     if (fundamentoSpans.length === 0) {
                       return (
                         <p className="indent-8">
-                          <span className="font-semibold">
+                          <span
+                            data-preview-field="autoridade"
+                            className="font-semibold"
+                          >
                             <HighlightedLegalText
                               displayText={pre.autoridade}
                               baseOffset={autTrimLead}
@@ -8368,6 +9008,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                               onSelectFinding={(f) =>
                                 setSelectedFindingId(f.id)
                               }
+                              {...getPreviewMarkProps(
+                                'autoridade',
+                                'Autoridade Signatária',
+                                doc.autoridade
+                              )}
                             />
                           </span>
                           {pre.separadorAutoridade}
@@ -8380,7 +9025,10 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                       const span = fundamentoSpans[0];
                       return (
                         <p className="indent-8">
-                          <span className="font-semibold">
+                          <span
+                            data-preview-field="autoridade"
+                            className="font-semibold"
+                          >
                             <HighlightedLegalText
                               displayText={pre.autoridade}
                               baseOffset={autTrimLead}
@@ -8390,6 +9038,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                               onSelectFinding={(f) =>
                                 setSelectedFindingId(f.id)
                               }
+                              {...getPreviewMarkProps(
+                                'autoridade',
+                                'Autoridade Signatária',
+                                doc.autoridade
+                              )}
                             />
                           </span>
                           {pre.separadorAutoridade}
@@ -8400,6 +9053,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                             enabled={highlightReview}
                             selectedFindingId={selectedFindingId}
                             onSelectFinding={(f) => setSelectedFindingId(f.id)}
+                            {...getPreviewMarkProps(
+                              'fundamentoLegal',
+                              'Preâmbulo / Fundamento Legal',
+                              doc.fundamentoLegal
+                            )}
                           />
                           {pre.ordem && (
                             <>
@@ -8419,7 +9077,10 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                         <p key={lIdx} className="indent-8">
                           {isFirst && pre.autoridade && (
                             <>
-                              <span className="font-semibold">
+                              <span
+                                data-preview-field="autoridade"
+                                className="font-semibold"
+                              >
                                 <HighlightedLegalText
                                   displayText={pre.autoridade}
                                   baseOffset={autTrimLead}
@@ -8429,6 +9090,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                   onSelectFinding={(f) =>
                                     setSelectedFindingId(f.id)
                                   }
+                                  {...getPreviewMarkProps(
+                                    'autoridade',
+                                    'Autoridade Signatária',
+                                    doc.autoridade
+                                  )}
                                 />
                               </span>
                               {pre.separadorAutoridade}
@@ -8441,6 +9107,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                             enabled={highlightReview}
                             selectedFindingId={selectedFindingId}
                             onSelectFinding={(f) => setSelectedFindingId(f.id)}
+                            {...getPreviewMarkProps(
+                              'fundamentoLegal',
+                              'Preâmbulo / Fundamento Legal',
+                              doc.fundamentoLegal
+                            )}
                           />
                           {isLast && pre.ordem && (
                             <>
@@ -8492,6 +9163,7 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                       }
 
                       const artLabel = formatArtigoNumero(aIdx + 1, art.sufixo);
+                      const cleanArtLabel = artLabel.replace(/\.$/, '');
                       const hasInc = art.incisos.length > 0;
                       const leadCaput =
                         art.caput.length - art.caput.trimStart().length;
@@ -8505,7 +9177,10 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                       return (
                         <div key={art.id} className="space-y-2.5">
                           {showTitulo && (
-                            <div className="text-center font-bold text-xs tracking-wider uppercase pt-4 pb-1">
+                            <div
+                              data-preview-field={`titulo:${art.id}`}
+                              className="text-center font-bold text-xs tracking-wider uppercase pt-4 pb-1"
+                            >
                               <HighlightedLegalText
                                 displayText={art.titulo!.trim()}
                                 baseOffset={
@@ -8520,11 +9195,19 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                 onSelectFinding={(f) =>
                                   setSelectedFindingId(f.id)
                                 }
+                                {...getPreviewMarkProps(
+                                  `titulo:${art.id}`,
+                                  `Título (${cleanArtLabel})`,
+                                  art.titulo
+                                )}
                               />
                             </div>
                           )}
                           {showCap && (
-                            <div className="text-center font-semibold text-xs tracking-wider uppercase pt-3 pb-1">
+                            <div
+                              data-preview-field={`capitulo:${art.id}`}
+                              className="text-center font-semibold text-xs tracking-wider uppercase pt-3 pb-1"
+                            >
                               <HighlightedLegalText
                                 displayText={art.capitulo!.trim()}
                                 baseOffset={
@@ -8540,11 +9223,19 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                 onSelectFinding={(f) =>
                                   setSelectedFindingId(f.id)
                                 }
+                                {...getPreviewMarkProps(
+                                  `capitulo:${art.id}`,
+                                  `Capítulo (${cleanArtLabel})`,
+                                  art.capitulo
+                                )}
                               />
                             </div>
                           )}
                           {showSecao && (
-                            <div className="text-center font-semibold text-xs tracking-wide uppercase pt-2 pb-0.5">
+                            <div
+                              data-preview-field={`secao:${art.id}`}
+                              className="text-center font-semibold text-xs tracking-wide uppercase pt-2 pb-0.5"
+                            >
                               <HighlightedLegalText
                                 displayText={art.secao!.trim()}
                                 baseOffset={
@@ -8559,11 +9250,19 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                 onSelectFinding={(f) =>
                                   setSelectedFindingId(f.id)
                                 }
+                                {...getPreviewMarkProps(
+                                  `secao:${art.id}`,
+                                  `Seção (${cleanArtLabel})`,
+                                  art.secao
+                                )}
                               />
                             </div>
                           )}
                           {showSubsecao && (
-                            <div className="text-center font-semibold text-xs pt-1.5 pb-0.5">
+                            <div
+                              data-preview-field={`subsecao:${art.id}`}
+                              className="text-center font-semibold text-xs pt-1.5 pb-0.5"
+                            >
                               <HighlightedLegalText
                                 displayText={art.subsecao!.trim()}
                                 baseOffset={
@@ -8579,10 +9278,18 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                 onSelectFinding={(f) =>
                                   setSelectedFindingId(f.id)
                                 }
+                                {...getPreviewMarkProps(
+                                  `subsecao:${art.id}`,
+                                  `Subseção (${cleanArtLabel})`,
+                                  art.subsecao
+                                )}
                               />
                             </div>
                           )}
-                          <p className="indent-8 whitespace-pre-line">
+                          <p
+                            data-preview-field={`caput:${art.id}`}
+                            className="indent-8 whitespace-pre-line"
+                          >
                             <span className="font-semibold">{artLabel}</span>{' '}
                             <HighlightedLegalText
                               displayText={caput}
@@ -8595,6 +9302,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                               onSelectFinding={(f) =>
                                 setSelectedFindingId(f.id)
                               }
+                              {...getPreviewMarkProps(
+                                `caput:${art.id}`,
+                                `${cleanArtLabel} (caput)`,
+                                art.caput
+                              )}
                             />
                           </p>
 
@@ -8626,6 +9338,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                     onSelectFinding={(f) =>
                                       setSelectedFindingId(f.id)
                                     }
+                                    {...getPreviewMarkProps(
+                                      `inciso:${art.id}:${inc.id}`,
+                                      `${cleanArtLabel}, inciso ${toRoman(iIdx + 1)}`,
+                                      inc.texto
+                                    )}
                                   />
                                 </p>
                                 {inc.alineas.map((al, alIdx) => {
@@ -8661,6 +9378,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                           onSelectFinding={(f) =>
                                             setSelectedFindingId(f.id)
                                           }
+                                          {...getPreviewMarkProps(
+                                            `alinea:${art.id}:${inc.id}:${al.id}`,
+                                            `${cleanArtLabel}, inciso ${toRoman(iIdx + 1)}, alínea "${toLetter(alIdx)}"`,
+                                            al.texto
+                                          )}
                                         />
                                       </p>
                                       {alItens.map((it, itIdx) => {
@@ -8701,6 +9423,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                                 onSelectFinding={(f) =>
                                                   setSelectedFindingId(f.id)
                                                 }
+                                                {...getPreviewMarkProps(
+                                                  `item:${art.id}:${inc.id}:${al.id}:${it.id}`,
+                                                  `${cleanArtLabel}, alínea "${toLetter(alIdx)}", item ${itIdx + 1}`,
+                                                  it.texto
+                                                )}
                                               />
                                             </p>
                                             {itSubs.map((sub, subIdx) => {
@@ -8740,6 +9467,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                                     onSelectFinding={(f) =>
                                                       setSelectedFindingId(f.id)
                                                     }
+                                                    {...getPreviewMarkProps(
+                                                      `subitem:${art.id}:${inc.id}:${al.id}:${it.id}:${sub.id}`,
+                                                      `${cleanArtLabel}, subitem ${itIdx + 1}.${subIdx + 1}`,
+                                                      sub.texto
+                                                    )}
                                                   />
                                                 </p>
                                               );
@@ -8776,7 +9508,10 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
 
                             return (
                               <div key={par.id} className="space-y-2">
-                                <p className="indent-8 whitespace-pre-line">
+                                <p
+                                  data-preview-field={`paragrafo:${art.id}:${par.id}`}
+                                  className="indent-8 whitespace-pre-line"
+                                >
                                   <span className="font-semibold">
                                     {parLabel}
                                   </span>{' '}
@@ -8793,6 +9528,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                     onSelectFinding={(f) =>
                                       setSelectedFindingId(f.id)
                                     }
+                                    {...getPreviewMarkProps(
+                                      `paragrafo:${art.id}:${par.id}`,
+                                      `${cleanArtLabel}, ${parLabel}`,
+                                      par.texto
+                                    )}
                                   />
                                 </p>
 
@@ -8827,6 +9567,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                           onSelectFinding={(f) =>
                                             setSelectedFindingId(f.id)
                                           }
+                                          {...getPreviewMarkProps(
+                                            `par_inciso:${art.id}:${par.id}:${inc.id}`,
+                                            `${cleanArtLabel}, ${parLabel}, inciso ${toRoman(iIdx + 1)}`,
+                                            inc.texto
+                                          )}
                                         />
                                       </p>
                                       {inc.alineas.map((al, alIdx) => {
@@ -8867,6 +9612,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                                 onSelectFinding={(f) =>
                                                   setSelectedFindingId(f.id)
                                                 }
+                                                {...getPreviewMarkProps(
+                                                  `par_alinea:${art.id}:${par.id}:${inc.id}:${al.id}`,
+                                                  `${cleanArtLabel}, ${parLabel}, alínea "${toLetter(alIdx)}"`,
+                                                  al.texto
+                                                )}
                                               />
                                             </p>
                                             {alItens.map((it, itIdx) => {
@@ -8911,6 +9661,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                                           f.id
                                                         )
                                                       }
+                                                      {...getPreviewMarkProps(
+                                                        `par_item:${art.id}:${par.id}:${inc.id}:${al.id}:${it.id}`,
+                                                        `${cleanArtLabel}, ${parLabel}, item ${itIdx + 1}`,
+                                                        it.texto
+                                                      )}
                                                     />
                                                   </p>
                                                   {itSubs.map((sub, subIdx) => {
@@ -8959,6 +9714,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                                               f.id
                                                             )
                                                           }
+                                                          {...getPreviewMarkProps(
+                                                            `par_subitem:${art.id}:${par.id}:${inc.id}:${al.id}:${it.id}:${sub.id}`,
+                                                            `${cleanArtLabel}, ${parLabel}, subitem ${itIdx + 1}.${subIdx + 1}`,
+                                                            sub.texto
+                                                          )}
                                                         />
                                                       </p>
                                                     );
@@ -9024,6 +9784,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                 onSelectFinding={(f) =>
                                   setSelectedFindingId(f.id)
                                 }
+                                {...getPreviewMarkProps(
+                                  `revogacao:${item.idx}`,
+                                  `Revogação #${item.idx + 1}`,
+                                  item.raw
+                                )}
                               />
                             </p>
                           );
@@ -9054,6 +9819,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                                     onSelectFinding={(f) =>
                                       setSelectedFindingId(f.id)
                                     }
+                                    {...getPreviewMarkProps(
+                                      `revogacao:${item.idx}`,
+                                      `Revogação #${item.idx + 1}`,
+                                      item.raw
+                                    )}
                                   />
                                 </p>
                               );
@@ -9079,7 +9849,10 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
 
                 <div className="mt-10 space-y-6 text-sm">
                   {doc.localAssinatura.trim() && (
-                    <p className={isTech ? '' : 'indent-8'}>
+                    <p
+                      data-preview-field="localAssinatura"
+                      className={isTech ? '' : 'indent-8'}
+                    >
                       <HighlightedLegalText
                         displayText={doc.localAssinatura.trim()}
                         baseOffset={
@@ -9092,6 +9865,11 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                         enabled={highlightReview}
                         selectedFindingId={selectedFindingId}
                         onSelectFinding={(f) => setSelectedFindingId(f.id)}
+                        {...getPreviewMarkProps(
+                          'localAssinatura',
+                          'Local e Data',
+                          doc.localAssinatura
+                        )}
                       />
                     </p>
                   )}
@@ -9127,6 +9905,28 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                   );
                 })()}
               </article>
+              {showSideObs && (
+                <ObservacoesAoLadoPanel
+                  doc={doc}
+                  editorMarks={editorMarks}
+                  observacoesText={doc.observacoes || ''}
+                  stickyClassName={
+                    layoutMode === 'dividido'
+                      ? 'md:sticky md:top-0 md:max-h-[calc(100vh-12rem)] md:overflow-y-auto custom-scrollbar'
+                      : 'lg:sticky lg:top-[5.25rem] lg:max-h-[calc(100vh-6.5rem)] lg:overflow-y-auto custom-scrollbar'
+                  }
+                  onChangeObservacoesText={(nextVal) =>
+                    updateField('observacoes', nextVal)
+                  }
+                  onLocateMark={handleLocateMark}
+                  onUpdateMarkNote={handleUpdateFieldMarkNote}
+                  onToggleMarkInObservacoes={handleToggleMarkInObservacoes}
+                  onRemoveMark={handleRemoveFieldMark}
+                  onOpenObservacoesSection={handleOpenObservacoes}
+                  onClosePanel={() => setSideObsPreference('closed')}
+                />
+              )}
+              </div>
             )}
             </div>
           </div>
@@ -9401,7 +10201,7 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
         imagesCount={validImagesCount}
         onClose={() => setSumarioOpen(false)}
         onJumpToSection={handleJumpToSection}
-        onLocateField={handleLocateField}
+        onLocateField={handleLocateFromSumario}
         onTriggerTool={handleTriggerSumarioTool}
         onAddArtigo={addArtigo}
       />

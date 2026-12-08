@@ -406,6 +406,8 @@ export interface StoredEditorMark {
   end: number;
   text: string;
   color: 'yellow' | 'green' | 'blue' | 'pink' | 'dark';
+  note?: string;
+  inObservacoes?: boolean;
   createdAt: string;
 }
 

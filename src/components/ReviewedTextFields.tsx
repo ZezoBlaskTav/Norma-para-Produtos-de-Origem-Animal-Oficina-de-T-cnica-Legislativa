@@ -27,6 +27,8 @@ export interface EditorTextMark {
   end: number;
   text: string;
   color: HighlightMarkColor;
+  note?: string;
+  inObservacoes?: boolean;
 }
 
 const BACKDROP_MARK_STYLES: Record<LinguisticCategory, string> = {
@@ -139,10 +141,15 @@ interface SelectionMarkPopoverProps {
   fieldLabel?: string;
   obsAdded: boolean;
   onSelectColor?: (color: HighlightMarkColor) => void;
-  onApplyMark?: (range: TextSelectionRange, color: HighlightMarkColor) => void;
+  onApplyMark?: (
+    range: TextSelectionRange,
+    color: HighlightMarkColor,
+    options?: { note?: string; inObservacoes?: boolean }
+  ) => void;
   onRemoveOverlapping?: (ids: string[]) => void;
-  onAddToObservacoes?: (text: string, fieldLabel?: string) => void;
+  onAddToObservacoes?: (text: string, fieldLabel?: string, note?: string) => void;
   onOpenObservacoes?: () => void;
+  onClosePopover?: () => void;
 }
 
 const SelectionMarkPopover: React.FC<SelectionMarkPopoverProps> = ({
@@ -156,14 +163,37 @@ const SelectionMarkPopover: React.FC<SelectionMarkPopoverProps> = ({
   onRemoveOverlapping,
   onAddToObservacoes,
   onOpenObservacoes,
+  onClosePopover,
 }) => {
+  const [showNoteInput, setShowNoteInput] = useState(false);
+  const [noteDraft, setNoteDraft] = useState('');
+
   if (!onApplyMark && !onAddToObservacoes) return null;
+
+  const handleSaveInlineNote = () => {
+    const trimmed = noteDraft.trim();
+    const targetColor = overlappingMarks[0]?.color || defaultColor;
+    onApplyMark?.(selection, targetColor, {
+      note: trimmed,
+      inObservacoes: true,
+    });
+    onAddToObservacoes?.(selection.text, fieldLabel, trimmed || undefined);
+    setShowNoteInput(false);
+    setNoteDraft('');
+    onClosePopover?.();
+  };
 
   return (
     <div
       role="toolbar"
+      data-selection-mark-popover="true"
       aria-label="Opções de marcação e observação para o trecho selecionado"
-      onMouseDown={(e) => e.preventDefault()}
+      onMouseDown={(e) => {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
+          e.preventDefault();
+        }
+      }}
       className="absolute bottom-full left-0 mb-1.5 z-30 flex flex-wrap items-center gap-2 bg-white border border-slate-300 rounded-md px-2.5 py-1.5 shadow-md text-xs text-slate-700 max-w-full"
     >
       {onApplyMark && (
@@ -184,6 +214,7 @@ const SelectionMarkPopover: React.FC<SelectionMarkPopoverProps> = ({
                   onClick={() => {
                     onSelectColor?.(colorKey);
                     onApplyMark(selection, colorKey);
+                    onClosePopover?.();
                   }}
                   aria-label={`Marcar trecho em ${meta.label}`}
                   title={`Marcar em ${meta.label}`}
@@ -222,7 +253,16 @@ const SelectionMarkPopover: React.FC<SelectionMarkPopoverProps> = ({
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
-            onClick={() => onAddToObservacoes(selection.text, fieldLabel)}
+            onClick={() => {
+              if (!showNoteInput) {
+                setShowNoteInput(true);
+              }
+              if (!obsAdded) {
+                const targetColor = overlappingMarks[0]?.color || defaultColor;
+                onApplyMark?.(selection, targetColor, { inObservacoes: true });
+                onAddToObservacoes(selection.text, fieldLabel);
+              }
+            }}
             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-medium transition-colors whitespace-nowrap ${
               obsAdded
                 ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
@@ -248,6 +288,36 @@ const SelectionMarkPopover: React.FC<SelectionMarkPopoverProps> = ({
           )}
         </div>
       )}
+
+      {showNoteInput && (
+        <div className="w-full flex items-center gap-1.5 pt-1.5 border-t border-slate-100">
+          <input
+            type="text"
+            value={noteDraft}
+            onChange={(e) => setNoteDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleSaveInlineNote();
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                setShowNoteInput(false);
+                onClosePopover?.();
+              }
+            }}
+            placeholder="Escreva uma observação para este trecho..."
+            className="flex-1 min-w-[180px] text-xs bg-slate-50 border border-slate-300 rounded px-2 py-1 text-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
+          />
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={handleSaveInlineNote}
+            className="px-2 py-1 text-[11px] font-medium bg-slate-900 text-white hover:bg-slate-800 rounded transition-colors whitespace-nowrap"
+          >
+            Salvar obs.
+          </button>
+        </div>
+      )}
     </div>
   );
 };
@@ -257,8 +327,9 @@ interface FieldMarksStripProps {
   fieldLabel?: string;
   onFocusRange: (start: number, end: number) => void;
   onUpdateMarkColor?: (markId: string, color: HighlightMarkColor) => void;
+  onUpdateMarkNote?: (markId: string, note: string) => void;
   onRemoveMark?: (markId: string) => void;
-  onAddToObservacoes?: (text: string, fieldLabel?: string) => void;
+  onAddToObservacoes?: (text: string, fieldLabel?: string, note?: string) => void;
   onOpenObservacoes?: () => void;
 }
 
@@ -267,132 +338,231 @@ const FieldMarksStrip: React.FC<FieldMarksStripProps> = ({
   fieldLabel,
   onFocusRange,
   onUpdateMarkColor,
+  onUpdateMarkNote,
   onRemoveMark,
   onAddToObservacoes,
   onOpenObservacoes,
 }) => {
   const [editingColorId, setEditingColorId] = useState<string | null>(null);
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = useState('');
   const [addedMarkId, setAddedMarkId] = useState<string | null>(null);
 
   if (marks.length === 0) return null;
 
   return (
-    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
-      {marks.map((mark) => {
-        const meta =
-          HIGHLIGHT_MARK_COLORS[mark.color] || HIGHLIGHT_MARK_COLORS.yellow;
-        const snippet =
-          mark.text.replace(/\s+/g, ' ').trim().slice(0, 40) +
-          (mark.text.replace(/\s+/g, ' ').trim().length > 40 ? '...' : '');
-        const isEditingColor = editingColorId === mark.id;
-        const wasAdded = addedMarkId === mark.id;
+    <div className="mt-1.5 space-y-1 text-[11px] text-slate-600">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {marks.map((mark) => {
+          const meta =
+            HIGHLIGHT_MARK_COLORS[mark.color] || HIGHLIGHT_MARK_COLORS.yellow;
+          const cleanMarkText = mark.text.replace(/\s+/g, ' ').trim();
+          const snippet =
+            cleanMarkText.slice(0, 40) +
+            (cleanMarkText.length > 40 ? '...' : '');
+          const isEditingColor = editingColorId === mark.id;
+          const wasAdded = addedMarkId === mark.id;
+          const hasNote = Boolean(mark.note?.trim());
 
-        return (
-          <div
-            key={mark.id}
-            className="inline-flex items-center gap-1.5 max-w-full"
-          >
-            {onUpdateMarkColor && (
-              <div className="inline-flex items-center gap-1 shrink-0">
+          return (
+            <div
+              key={mark.id}
+              className="inline-flex flex-wrap items-center gap-1.5 max-w-full"
+            >
+              {onUpdateMarkColor && (
+                <div className="inline-flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditingColorId((prev) =>
+                        prev === mark.id ? null : mark.id
+                      )
+                    }
+                    title={`Cor: ${meta.label}. Clique para alterar a cor da marcação`}
+                    aria-label={`Alterar cor da marcação (${meta.label})`}
+                    className={`w-3 h-3 rounded-xs border transition-transform hover:scale-110 ${meta.swatchClass}`}
+                  />
+                  {isEditingColor && (
+                    <span className="inline-flex items-center gap-1 pl-0.5 pr-1 py-0.5 bg-white border border-slate-200 rounded shadow-xs">
+                      {HIGHLIGHT_MARK_COLOR_ORDER.map((colorKey) => {
+                        const cMeta = HIGHLIGHT_MARK_COLORS[colorKey];
+                        return (
+                          <button
+                            key={colorKey}
+                            type="button"
+                            onClick={() => {
+                              onUpdateMarkColor(mark.id, colorKey);
+                              setEditingColorId(null);
+                            }}
+                            aria-label={`Mudar para ${cMeta.label}`}
+                            title={cMeta.label}
+                            className={`w-3 h-3 rounded-xs border ${cMeta.swatchClass} ${
+                              mark.color === colorKey
+                                ? 'ring-1 ring-slate-900 ring-offset-1'
+                                : 'opacity-80 hover:opacity-100'
+                            }`}
+                          />
+                        );
+                      })}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => onFocusRange(mark.start, mark.end)}
+                title={`Selecionar "${mark.text}" na caixa de edição`}
+                className="text-slate-700 hover:text-slate-950 hover:underline truncate max-w-[220px] text-left"
+              >
+                &ldquo;{snippet}&rdquo;
+              </button>
+
+              {hasNote && (
                 <button
                   type="button"
-                  onClick={() =>
-                    setEditingColorId((prev) =>
-                      prev === mark.id ? null : mark.id
-                    )
+                  onClick={() => {
+                    if (!onUpdateMarkNote) return;
+                    if (editingNoteId === mark.id) {
+                      setEditingNoteId(null);
+                    } else {
+                      setEditingNoteId(mark.id);
+                      setNoteDraft(mark.note || '');
+                    }
+                  }}
+                  title={mark.note}
+                  className="text-slate-700 bg-slate-100 border border-slate-200 rounded px-1.5 py-0.5 truncate max-w-[220px] text-left hover:bg-slate-200/70"
+                >
+                  Obs.: {mark.note}
+                </button>
+              )}
+
+              {(onUpdateMarkNote || onAddToObservacoes) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onUpdateMarkNote) {
+                      if (editingNoteId === mark.id) {
+                        setEditingNoteId(null);
+                      } else {
+                        setEditingNoteId(mark.id);
+                        setNoteDraft(mark.note || '');
+                      }
+                    } else if (onAddToObservacoes) {
+                      onAddToObservacoes(mark.text, fieldLabel, mark.note);
+                    }
+                    if (!hasNote && onAddToObservacoes && !mark.inObservacoes) {
+                      onAddToObservacoes(mark.text, fieldLabel);
+                      setAddedMarkId(mark.id);
+                      window.setTimeout(() => {
+                        setAddedMarkId((curr) =>
+                          curr === mark.id ? null : curr
+                        );
+                      }, 2200);
+                    }
+                  }}
+                  title={
+                    hasNote
+                      ? 'Editar observação deste trecho'
+                      : 'Escrever observação para este trecho marcado'
                   }
-                  title={`Cor: ${meta.label}. Clique para alterar a cor da marcação`}
-                  aria-label={`Alterar cor da marcação (${meta.label})`}
-                  className={`w-3 h-3 rounded-xs border transition-transform hover:scale-110 ${meta.swatchClass}`}
-                />
-                {isEditingColor && (
-                  <span className="inline-flex items-center gap-1 pl-0.5 pr-1 py-0.5 bg-white border border-slate-200 rounded shadow-xs">
-                    {HIGHLIGHT_MARK_COLOR_ORDER.map((colorKey) => {
-                      const cMeta = HIGHLIGHT_MARK_COLORS[colorKey];
-                      return (
-                        <button
-                          key={colorKey}
-                          type="button"
-                          onClick={() => {
-                            onUpdateMarkColor(mark.id, colorKey);
-                            setEditingColorId(null);
-                          }}
-                          aria-label={`Mudar para ${cMeta.label}`}
-                          title={cMeta.label}
-                          className={`w-3 h-3 rounded-xs border ${cMeta.swatchClass} ${
-                            mark.color === colorKey
-                              ? 'ring-1 ring-slate-900 ring-offset-1'
-                              : 'opacity-80 hover:opacity-100'
-                          }`}
-                        />
-                      );
-                    })}
-                  </span>
-                )}
-              </div>
-            )}
+                  className={`inline-flex items-center gap-0.5 font-medium whitespace-nowrap ${
+                    wasAdded
+                      ? 'text-emerald-700'
+                      : hasNote || mark.inObservacoes
+                        ? 'text-slate-800 hover:text-slate-950'
+                        : 'text-slate-500 hover:text-slate-900'
+                  }`}
+                >
+                  {wasAdded ? (
+                    <>
+                      <Check className="w-3 h-3" />
+                      <span>Obs. ok</span>
+                    </>
+                  ) : (
+                    <span>{hasNote ? 'Editar obs.' : '+ Obs.'}</span>
+                  )}
+                </button>
+              )}
 
-            <button
-              type="button"
-              onClick={() => onFocusRange(mark.start, mark.end)}
-              title={`Selecionar "${mark.text}" na caixa de edição`}
-              className="text-slate-700 hover:text-slate-950 hover:underline truncate max-w-[220px] text-left"
-            >
-              &ldquo;{snippet}&rdquo;
-            </button>
+              {(wasAdded || mark.inObservacoes) && onOpenObservacoes && (
+                <button
+                  type="button"
+                  onClick={onOpenObservacoes}
+                  className="text-slate-600 hover:text-slate-950 underline underline-offset-2 whitespace-nowrap"
+                >
+                  Ver
+                </button>
+              )}
 
-            {onAddToObservacoes && (
+              {onRemoveMark && (
+                <button
+                  type="button"
+                  onClick={() => onRemoveMark(mark.id)}
+                  aria-label="Remover marcação"
+                  title="Remover marcação"
+                  className="text-slate-400 hover:text-red-600 p-0.5 shrink-0"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {editingNoteId &&
+        onUpdateMarkNote &&
+        (() => {
+          const targetMark = marks.find((m) => m.id === editingNoteId);
+          if (!targetMark) return null;
+          return (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              <input
+                type="text"
+                value={noteDraft}
+                onChange={(e) => setNoteDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const trimmed = noteDraft.trim();
+                    onUpdateMarkNote(targetMark.id, trimmed);
+                    if (trimmed) {
+                      onAddToObservacoes?.(targetMark.text, fieldLabel, trimmed);
+                    }
+                    setEditingNoteId(null);
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setEditingNoteId(null);
+                  }
+                }}
+                placeholder="Digite a observação deste trecho (aparece ao lado do texto)..."
+                className="flex-1 min-w-[200px] text-xs bg-white border border-slate-300 rounded px-2 py-1 text-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
+              />
               <button
                 type="button"
                 onClick={() => {
-                  onAddToObservacoes(mark.text, fieldLabel);
-                  setAddedMarkId(mark.id);
-                  window.setTimeout(() => {
-                    setAddedMarkId((curr) => (curr === mark.id ? null : curr));
-                  }, 2200);
+                  const trimmed = noteDraft.trim();
+                  onUpdateMarkNote(targetMark.id, trimmed);
+                  if (trimmed) {
+                    onAddToObservacoes?.(targetMark.text, fieldLabel, trimmed);
+                  }
+                  setEditingNoteId(null);
                 }}
-                title="Adicionar este trecho marcado às observações da minuta"
-                className={`inline-flex items-center gap-0.5 font-medium whitespace-nowrap ${
-                  wasAdded
-                    ? 'text-emerald-700'
-                    : 'text-slate-500 hover:text-slate-900'
-                }`}
+                className="px-2 py-1 text-[11px] font-medium bg-slate-900 text-white hover:bg-slate-800 rounded transition-colors whitespace-nowrap"
               >
-                {wasAdded ? (
-                  <>
-                    <Check className="w-3 h-3" />
-                    <span>Obs. ok</span>
-                  </>
-                ) : (
-                  <span>+ Obs.</span>
-                )}
+                Salvar
               </button>
-            )}
-
-            {wasAdded && onOpenObservacoes && (
               <button
                 type="button"
-                onClick={onOpenObservacoes}
-                className="text-slate-600 hover:text-slate-950 underline underline-offset-2 whitespace-nowrap"
+                onClick={() => setEditingNoteId(null)}
+                className="px-1.5 py-1 text-[11px] text-slate-500 hover:text-slate-800 whitespace-nowrap"
               >
-                Ver
+                Cancelar
               </button>
-            )}
-
-            {onRemoveMark && (
-              <button
-                type="button"
-                onClick={() => onRemoveMark(mark.id)}
-                aria-label="Remover marcação"
-                title="Remover marcação"
-                className="text-slate-400 hover:text-red-600 p-0.5 shrink-0"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            )}
-          </div>
-        );
-      })}
+            </div>
+          );
+        })()}
     </div>
   );
 };
@@ -506,10 +676,15 @@ export interface ReviewedTextareaProps
   markedRanges?: EditorTextMark[];
   defaultMarkColor?: HighlightMarkColor;
   onSelectMarkColor?: (color: HighlightMarkColor) => void;
-  onAddMark?: (range: TextSelectionRange, color: HighlightMarkColor) => void;
+  onAddMark?: (
+    range: TextSelectionRange,
+    color: HighlightMarkColor,
+    options?: { note?: string; inObservacoes?: boolean }
+  ) => void;
   onUpdateMarkColor?: (markId: string, color: HighlightMarkColor) => void;
+  onUpdateMarkNote?: (markId: string, note: string) => void;
   onRemoveMark?: (markId: string) => void;
-  onAddToObservacoes?: (text: string, fieldLabel?: string) => void;
+  onAddToObservacoes?: (text: string, fieldLabel?: string, note?: string) => void;
   onOpenObservacoes?: () => void;
   wrapperClassName?: string;
   surfaceClassName?: string;
@@ -530,6 +705,7 @@ export const ReviewedTextarea: React.FC<ReviewedTextareaProps> = ({
   onSelectMarkColor,
   onAddMark,
   onUpdateMarkColor,
+  onUpdateMarkNote,
   onRemoveMark,
   onAddToObservacoes,
   onOpenObservacoes,
@@ -627,13 +803,17 @@ export const ReviewedTextarea: React.FC<ReviewedTextareaProps> = ({
 
   const handleApplyMarkFromSelection = (
     range: TextSelectionRange,
-    color: HighlightMarkColor
+    color: HighlightMarkColor,
+    options?: { note?: string; inObservacoes?: boolean }
   ) => {
-    onAddMark?.(range, color);
+    onAddMark?.(range, color, options);
+  };
+
+  const closeSelectionPopover = () => {
     const el = textareaRef.current;
-    if (el) {
+    if (el && activeSelection) {
       el.focus();
-      el.setSelectionRange(range.end, range.end);
+      el.setSelectionRange(activeSelection.end, activeSelection.end);
     }
     setActiveSelection(null);
     setObsAdded(false);
@@ -742,13 +922,14 @@ export const ReviewedTextarea: React.FC<ReviewedTextareaProps> = ({
             }
             onAddToObservacoes={
               onAddToObservacoes
-                ? (txt, lbl) => {
-                    onAddToObservacoes(txt, lbl);
+                ? (txt, lbl, note) => {
+                    onAddToObservacoes(txt, lbl, note);
                     setObsAdded(true);
                   }
                 : undefined
             }
             onOpenObservacoes={onOpenObservacoes}
+            onClosePopover={closeSelectionPopover}
           />
         )}
 
@@ -794,6 +975,11 @@ export const ReviewedTextarea: React.FC<ReviewedTextareaProps> = ({
             onKeyUp?.(e);
           }}
           onBlur={(e) => {
+            const related = e.relatedTarget as HTMLElement | null;
+            if (related?.closest?.('[data-selection-mark-popover="true"]')) {
+              onBlur?.(e);
+              return;
+            }
             setActiveSelection(null);
             setObsAdded(false);
             onBlur?.(e);
@@ -851,6 +1037,7 @@ export const ReviewedTextarea: React.FC<ReviewedTextareaProps> = ({
         fieldLabel={fieldLabel}
         onFocusRange={handleFocusRange}
         onUpdateMarkColor={onUpdateMarkColor}
+        onUpdateMarkNote={onUpdateMarkNote}
         onRemoveMark={onRemoveMark}
         onAddToObservacoes={onAddToObservacoes}
         onOpenObservacoes={onOpenObservacoes}
@@ -928,10 +1115,15 @@ export interface ReviewedInputProps
   markedRanges?: EditorTextMark[];
   defaultMarkColor?: HighlightMarkColor;
   onSelectMarkColor?: (color: HighlightMarkColor) => void;
-  onAddMark?: (range: TextSelectionRange, color: HighlightMarkColor) => void;
+  onAddMark?: (
+    range: TextSelectionRange,
+    color: HighlightMarkColor,
+    options?: { note?: string; inObservacoes?: boolean }
+  ) => void;
   onUpdateMarkColor?: (markId: string, color: HighlightMarkColor) => void;
+  onUpdateMarkNote?: (markId: string, note: string) => void;
   onRemoveMark?: (markId: string) => void;
-  onAddToObservacoes?: (text: string, fieldLabel?: string) => void;
+  onAddToObservacoes?: (text: string, fieldLabel?: string, note?: string) => void;
   onOpenObservacoes?: () => void;
   onApplyFix?: (finding: LinguisticFinding, replacement?: string) => void;
   onIgnoreFinding?: (finding: LinguisticFinding) => void;
@@ -949,6 +1141,7 @@ export const ReviewedInput: React.FC<ReviewedInputProps> = ({
   onSelectMarkColor,
   onAddMark,
   onUpdateMarkColor,
+  onUpdateMarkNote,
   onRemoveMark,
   onAddToObservacoes,
   onOpenObservacoes,
@@ -1043,13 +1236,17 @@ export const ReviewedInput: React.FC<ReviewedInputProps> = ({
 
   const handleApplyMarkFromSelection = (
     range: TextSelectionRange,
-    color: HighlightMarkColor
+    color: HighlightMarkColor,
+    options?: { note?: string; inObservacoes?: boolean }
   ) => {
-    onAddMark?.(range, color);
+    onAddMark?.(range, color, options);
+  };
+
+  const closeSelectionPopover = () => {
     const el = inputRef.current;
-    if (el) {
+    if (el && activeSelection) {
       el.focus();
-      el.setSelectionRange(range.end, range.end);
+      el.setSelectionRange(activeSelection.end, activeSelection.end);
     }
     setActiveSelection(null);
     setObsAdded(false);
@@ -1167,13 +1364,14 @@ export const ReviewedInput: React.FC<ReviewedInputProps> = ({
             }
             onAddToObservacoes={
               onAddToObservacoes
-                ? (txt, lbl) => {
-                    onAddToObservacoes(txt, lbl);
+                ? (txt, lbl, note) => {
+                    onAddToObservacoes(txt, lbl, note);
                     setObsAdded(true);
                   }
                 : undefined
             }
             onOpenObservacoes={onOpenObservacoes}
+            onClosePopover={closeSelectionPopover}
           />
         )}
 
@@ -1216,6 +1414,11 @@ export const ReviewedInput: React.FC<ReviewedInputProps> = ({
             onKeyUp?.(e);
           }}
           onBlur={(e) => {
+            const related = e.relatedTarget as HTMLElement | null;
+            if (related?.closest?.('[data-selection-mark-popover="true"]')) {
+              onBlur?.(e);
+              return;
+            }
             setActiveSelection(null);
             setObsAdded(false);
             onBlur?.(e);
@@ -1273,6 +1476,7 @@ export const ReviewedInput: React.FC<ReviewedInputProps> = ({
         fieldLabel={fieldLabel}
         onFocusRange={handleFocusRange}
         onUpdateMarkColor={onUpdateMarkColor}
+        onUpdateMarkNote={onUpdateMarkNote}
         onRemoveMark={onRemoveMark}
         onAddToObservacoes={onAddToObservacoes}
         onOpenObservacoes={onOpenObservacoes}
