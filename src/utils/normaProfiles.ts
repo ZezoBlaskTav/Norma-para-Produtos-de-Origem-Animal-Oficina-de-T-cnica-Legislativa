@@ -327,6 +327,7 @@ export interface FormattedPreambuloParts {
   ordem: string;
   needsCommaBeforeOrdem: boolean;
   ordemInlineAfterAutoridade: boolean;
+  ordemOnSeparateLine: boolean;
 }
 
 export function formatPreambuloParts(
@@ -343,7 +344,7 @@ export function formatPreambuloParts(
     .filter(Boolean);
 
   if (linhasFundamento.length === 0) {
-    // Ex.: "O PREFEITO MUNICIPAL Faço saber..." ou "O PREFEITO MUNICIPAL DECRETA:"
+    // Ex.: "O PREFEITO MUNICIPAL Faço saber..." ou "O PREFEITO MUNICIPAL, DECRETA:"
     const needsComma =
       autoridade.length > 0 &&
       !/^Faço saber/i.test(ordem) &&
@@ -355,6 +356,7 @@ export function formatPreambuloParts(
       ordem,
       needsCommaBeforeOrdem: false,
       ordemInlineAfterAutoridade: true,
+      ordemOnSeparateLine: false,
     };
   }
 
@@ -363,10 +365,11 @@ export function formatPreambuloParts(
     /(DECRETA:|RESOLVE:|ESTABELECE:|PROMULGA:|DELIBERA:|DETERMINA:|seguinte Lei:|seguinte Lei Complementar:)\s*$/i.test(
       lastFund
     );
+  const isLongLawFormula = /^Faço saber/i.test(ordem);
   const needsCommaBeforeOrdem =
     !hasOrdemInside &&
     !/[,:;]$/.test(lastFund) &&
-    !/^Faço saber/i.test(ordem);
+    !isLongLawFormula;
 
   return {
     autoridade,
@@ -375,6 +378,7 @@ export function formatPreambuloParts(
     ordem: hasOrdemInside ? '' : ordem,
     needsCommaBeforeOrdem,
     ordemInlineAfterAutoridade: false,
+    ordemOnSeparateLine: !hasOrdemInside && Boolean(ordem) && !isLongLawFormula,
   };
 }
 

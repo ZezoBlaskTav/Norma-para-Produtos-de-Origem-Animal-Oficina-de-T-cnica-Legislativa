@@ -407,8 +407,14 @@ export function renderNormaPlainText(doc: NormaDocument): string {
     const f = pre.linhasFundamento[0];
     const comma = pre.needsCommaBeforeOrdem ? ',' : '';
     const autPrefix = pre.autoridade ? `${pre.autoridade}${pre.separadorAutoridade}` : '';
-    const ordemSuffix = pre.ordem ? `${comma} ${pre.ordem}` : '';
-    lines.push(`${autPrefix}${f}${ordemSuffix}`);
+    if (pre.ordem && pre.ordemOnSeparateLine) {
+      lines.push(`${autPrefix}${f}${comma}`);
+      lines.push('');
+      lines.push(pre.ordem);
+    } else {
+      const ordemSuffix = pre.ordem ? `${comma} ${pre.ordem}` : '';
+      lines.push(`${autPrefix}${f}${ordemSuffix}`);
+    }
     lines.push('');
   } else {
     const autPrefix = pre.autoridade ? `${pre.autoridade}${pre.separadorAutoridade}` : '';
@@ -419,7 +425,13 @@ export function renderNormaPlainText(doc: NormaDocument): string {
     const lastFund = pre.linhasFundamento[pre.linhasFundamento.length - 1];
     if (pre.ordem) {
       const sep = pre.needsCommaBeforeOrdem ? ',' : '';
-      lines.push(`${lastFund}${sep} ${pre.ordem}`);
+      if (pre.ordemOnSeparateLine) {
+        lines.push(`${lastFund}${sep}`);
+        lines.push('');
+        lines.push(pre.ordem);
+      } else {
+        lines.push(`${lastFund}${sep} ${pre.ordem}`);
+      }
     } else {
       lines.push(lastFund);
     }
@@ -715,8 +727,14 @@ export function renderAlteracaoDecreeText(
     const f = pre.linhasFundamento.join(' ');
     const comma = pre.needsCommaBeforeOrdem ? ',' : '';
     const autPrefix = pre.autoridade ? `${pre.autoridade}${pre.separadorAutoridade}` : '';
-    const ordemSuffix = pre.ordem ? `${comma} ${pre.ordem}` : '';
-    lines.push(`${autPrefix}${f}${ordemSuffix}`);
+    if (pre.ordem && pre.ordemOnSeparateLine) {
+      lines.push(`${autPrefix}${f}${comma}`);
+      lines.push('');
+      lines.push(pre.ordem);
+    } else {
+      const ordemSuffix = pre.ordem ? `${comma} ${pre.ordem}` : '';
+      lines.push(`${autPrefix}${f}${ordemSuffix}`);
+    }
   }
   lines.push('');
 

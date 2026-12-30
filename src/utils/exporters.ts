@@ -485,13 +485,27 @@ function buildNormaSegments(doc: NormaDocument): NormaSegment[] {
     });
   } else if (pre.linhasFundamento.length === 1) {
     const f = pre.linhasFundamento[0];
+    const comma = pre.needsCommaBeforeOrdem ? ',' : '';
     const sep = pre.needsCommaBeforeOrdem ? ', ' : ' ';
-    segments.push({
-      kind: 'preambulo',
-      boldPrefix: pre.autoridade ? `${pre.autoridade}${pre.separadorAutoridade}` : undefined,
-      text: pre.ordem ? `${f}${sep}` : f,
-      trailingBold: pre.ordem || undefined,
-    });
+    if (pre.ordem && pre.ordemOnSeparateLine) {
+      segments.push({
+        kind: 'preambulo',
+        boldPrefix: pre.autoridade ? `${pre.autoridade}${pre.separadorAutoridade}` : undefined,
+        text: `${f}${comma}`,
+      });
+      segments.push({
+        kind: 'preambulo',
+        text: '',
+        trailingBold: pre.ordem,
+      });
+    } else {
+      segments.push({
+        kind: 'preambulo',
+        boldPrefix: pre.autoridade ? `${pre.autoridade}${pre.separadorAutoridade}` : undefined,
+        text: pre.ordem ? `${f}${sep}` : f,
+        trailingBold: pre.ordem || undefined,
+      });
+    }
   } else {
     segments.push({
       kind: 'preambulo',
@@ -506,12 +520,25 @@ function buildNormaSegments(doc: NormaDocument): NormaSegment[] {
     }
     const lastFund = pre.linhasFundamento[pre.linhasFundamento.length - 1];
     if (pre.ordem) {
+      const comma = pre.needsCommaBeforeOrdem ? ',' : '';
       const sep = pre.needsCommaBeforeOrdem ? ', ' : ' ';
-      segments.push({
-        kind: 'preambulo',
-        text: `${lastFund}${sep}`,
-        trailingBold: pre.ordem,
-      });
+      if (pre.ordemOnSeparateLine) {
+        segments.push({
+          kind: 'preambulo',
+          text: `${lastFund}${comma}`,
+        });
+        segments.push({
+          kind: 'preambulo',
+          text: '',
+          trailingBold: pre.ordem,
+        });
+      } else {
+        segments.push({
+          kind: 'preambulo',
+          text: `${lastFund}${sep}`,
+          trailingBold: pre.ordem,
+        });
+      }
     } else {
       segments.push({
         kind: 'preambulo',
@@ -834,13 +861,27 @@ function buildAlteracaoSegments(
     });
   } else {
     const f = pre.linhasFundamento.join(' ');
+    const comma = pre.needsCommaBeforeOrdem ? ',' : '';
     const sep = pre.needsCommaBeforeOrdem ? ', ' : ' ';
-    segments.push({
-      kind: 'preambulo',
-      boldPrefix: pre.autoridade ? `${pre.autoridade}${pre.separadorAutoridade}` : undefined,
-      text: pre.ordem ? `${f}${sep}` : f,
-      trailingBold: pre.ordem || undefined,
-    });
+    if (pre.ordem && pre.ordemOnSeparateLine) {
+      segments.push({
+        kind: 'preambulo',
+        boldPrefix: pre.autoridade ? `${pre.autoridade}${pre.separadorAutoridade}` : undefined,
+        text: `${f}${comma}`,
+      });
+      segments.push({
+        kind: 'preambulo',
+        text: '',
+        trailingBold: pre.ordem,
+      });
+    } else {
+      segments.push({
+        kind: 'preambulo',
+        boldPrefix: pre.autoridade ? `${pre.autoridade}${pre.separadorAutoridade}` : undefined,
+        text: pre.ordem ? `${f}${sep}` : f,
+        trailingBold: pre.ordem || undefined,
+      });
+    }
   }
 
   const alteracoesOuAcrescimos = alteracoes.filter(

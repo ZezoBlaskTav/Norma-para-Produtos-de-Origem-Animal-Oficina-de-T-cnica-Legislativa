@@ -9175,48 +9175,64 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                     if (fundamentoSpans.length === 1) {
                       const span = fundamentoSpans[0];
                       return (
-                        <p className="indent-8">
-                          <span
-                            data-preview-field="autoridade"
-                            className="font-semibold"
-                          >
+                        <>
+                          <p className="indent-8">
+                            <span
+                              data-preview-field="autoridade"
+                              className="font-semibold"
+                            >
+                              <HighlightedLegalText
+                                displayText={pre.autoridade}
+                                baseOffset={autTrimLead}
+                                findings={autFindings}
+                                enabled={highlightReview}
+                                selectedFindingId={selectedFindingId}
+                                onSelectFinding={(f) =>
+                                  setSelectedFindingId(f.id)
+                                }
+                                {...getPreviewMarkProps(
+                                  'autoridade',
+                                  'Autoridade Signatária',
+                                  doc.autoridade
+                                )}
+                              />
+                            </span>
+                            {pre.separadorAutoridade}
                             <HighlightedLegalText
-                              displayText={pre.autoridade}
-                              baseOffset={autTrimLead}
-                              findings={autFindings}
+                              displayText={span.text}
+                              baseOffset={span.offset}
+                              findings={fundFindings}
                               enabled={highlightReview}
                               selectedFindingId={selectedFindingId}
-                              onSelectFinding={(f) =>
-                                setSelectedFindingId(f.id)
-                              }
+                              onSelectFinding={(f) => setSelectedFindingId(f.id)}
                               {...getPreviewMarkProps(
-                                'autoridade',
-                                'Autoridade Signatária',
-                                doc.autoridade
+                                'fundamentoLegal',
+                                'Preâmbulo / Fundamento Legal',
+                                doc.fundamentoLegal
                               )}
                             />
-                          </span>
-                          {pre.separadorAutoridade}
-                          <HighlightedLegalText
-                            displayText={span.text}
-                            baseOffset={span.offset}
-                            findings={fundFindings}
-                            enabled={highlightReview}
-                            selectedFindingId={selectedFindingId}
-                            onSelectFinding={(f) => setSelectedFindingId(f.id)}
-                            {...getPreviewMarkProps(
-                              'fundamentoLegal',
-                              'Preâmbulo / Fundamento Legal',
-                              doc.fundamentoLegal
+                            {pre.ordem && pre.needsCommaBeforeOrdem && ','}
+                            {pre.ordem && !pre.ordemOnSeparateLine && (
+                              <>
+                                {' '}
+                                <span
+                                  data-preview-field="ordemExecucao"
+                                  className="font-semibold"
+                                >
+                                  {pre.ordem}
+                                </span>
+                              </>
                             )}
-                          />
-                          {pre.ordem && (
-                            <>
-                              {pre.needsCommaBeforeOrdem ? ',' : ''}{' '}
-                              <span className="font-semibold">{pre.ordem}</span>
-                            </>
+                          </p>
+                          {pre.ordem && pre.ordemOnSeparateLine && (
+                            <p
+                              data-preview-field="ordemExecucao"
+                              className="indent-8 font-semibold"
+                            >
+                              {pre.ordem}
+                            </p>
                           )}
-                        </p>
+                        </>
                       );
                     }
 
@@ -9264,15 +9280,33 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                               doc.fundamentoLegal
                             )}
                           />
-                          {isLast && pre.ordem && (
+                          {isLast && pre.ordem && pre.needsCommaBeforeOrdem && ','}
+                          {isLast && pre.ordem && !pre.ordemOnSeparateLine && (
                             <>
-                              {pre.needsCommaBeforeOrdem ? ',' : ''}{' '}
-                              <span className="font-semibold">{pre.ordem}</span>
+                              {' '}
+                              <span
+                                data-preview-field="ordemExecucao"
+                                className="font-semibold"
+                              >
+                                {pre.ordem}
+                              </span>
                             </>
                           )}
                         </p>
                       );
-                    });
+                    }).concat(
+                      pre.ordem && pre.ordemOnSeparateLine
+                        ? [
+                            <p
+                              key="__ordem_execucao__"
+                              data-preview-field="ordemExecucao"
+                              className="indent-8 font-semibold"
+                            >
+                              {pre.ordem}
+                            </p>,
+                          ]
+                        : []
+                    );
                   })()}
                 </div>
 
