@@ -184,7 +184,7 @@ interface PreviewMarkPopoverState {
   };
 }
 
-export const HighlightedLegalText: React.FC<HighlightedLegalTextProps> = ({
+export const HighlightedLegalText: React.FC<HighlightedLegalTextProps> = React.memo(({
   displayText,
   baseOffset = 0,
   findings,
@@ -837,7 +837,7 @@ export const HighlightedLegalText: React.FC<HighlightedLegalTextProps> = ({
         )}
     </>
   );
-};
+});
 
 interface FieldReviewHintsProps {
   findings: LinguisticFinding[];

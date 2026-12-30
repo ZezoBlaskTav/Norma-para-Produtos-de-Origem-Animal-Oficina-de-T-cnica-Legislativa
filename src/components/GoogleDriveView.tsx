@@ -27,13 +27,7 @@ import {
   AlteracaoMetadata,
   NormaDocument,
 } from '../types/norma';
-import {
-  buildAlteracaoDocxBlob,
-  buildAlteracaoPdfBlob,
-  buildNormaDocxBlob,
-  buildNormaPdfBlob,
-  getSuggestedFileBaseName,
-} from '../utils/exporters';
+import { getSuggestedFileBaseName } from '../utils/fileNaming';
 import { AuthErrorInfo, getAccessToken } from '../utils/googleAuth';
 import {
   DriveAuthError,
@@ -462,6 +456,9 @@ export const GoogleDriveView: React.FC<GoogleDriveViewProps> = ({
     }
 
     if (format === 'pdf') {
+      const { buildAlteracaoPdfBlob, buildNormaPdfBlob } = await import(
+        '../utils/exporters'
+      );
       const pdfBlob =
         saveSource === 'editor'
           ? buildNormaPdfBlob(doc)
@@ -473,6 +470,9 @@ export const GoogleDriveView: React.FC<GoogleDriveViewProps> = ({
       };
     }
 
+    const { buildAlteracaoDocxBlob, buildNormaDocxBlob } = await import(
+      '../utils/exporters'
+    );
     const docxBlob =
       saveSource === 'editor'
         ? await buildNormaDocxBlob(doc)

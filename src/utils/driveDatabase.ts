@@ -3,11 +3,7 @@ import {
   AlteracaoMetadata,
   NormaDocument,
 } from '../types/norma';
-import {
-  buildNormaDocxBlob,
-  buildNormaPdfBlob,
-  getSuggestedFileBaseName,
-} from './exporters';
+import { getSuggestedFileBaseName } from './fileNaming';
 import { dataUrlToUint8Array } from './imageProcessing';
 import {
   DriveFileItem,
@@ -489,6 +485,7 @@ export async function saveNormaCopyWithImagesToDrive(
 
   let docxFile: DriveFileItem | null = null;
   if (options.includeDocx !== false) {
+    const { buildNormaDocxBlob } = await import('./exporters');
     const docxBlob = await buildNormaDocxBlob(options.doc);
     docxFile = await uploadNewDriveFile(accessToken, {
       name: `${baseName}-copia-${stamp}.docx`,
@@ -506,6 +503,7 @@ export async function saveNormaCopyWithImagesToDrive(
 
   let pdfFile: DriveFileItem | null = null;
   if (options.includePdf) {
+    const { buildNormaPdfBlob } = await import('./exporters');
     const pdfBlob = buildNormaPdfBlob(options.doc);
     pdfFile = await uploadNewDriveFile(accessToken, {
       name: `${baseName}-copia-${stamp}.pdf`,

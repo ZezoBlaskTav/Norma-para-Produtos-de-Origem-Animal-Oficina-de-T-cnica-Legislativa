@@ -39,8 +39,14 @@ export function computeWorkspaceSignature(
   altMeta: AlteracaoMetadata,
   alteracoes: AlteracaoDispositivo[]
 ): string {
+  const compactImages = (doc.imagens || []).map((img) => ({
+    ...img,
+    dataUrl: img.dataUrl
+      ? `len:${img.dataUrl.length}:${img.dataUrl.slice(0, 32)}:${img.dataUrl.slice(-32)}`
+      : '',
+  }));
   const payload = JSON.stringify({
-    doc: { ...doc, imagens: doc.imagens || [], updatedAt: '' },
+    doc: { ...doc, imagens: compactImages, updatedAt: '' },
     altMeta,
     alteracoes,
   });

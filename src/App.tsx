@@ -1,4 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -38,24 +45,60 @@ import {
   renderAlteracaoDecreeText,
   renderNormaPlainText,
 } from './utils/legistica';
-import {
-  exportAlteracaoToDocx,
-  exportAlteracaoToPdf,
-  exportNormaToDocx,
-  exportNormaToPdf,
-} from './utils/exporters';
-import { GuiaOrientacaoView } from './components/GuiaOrientacaoView';
-import { QuestionarioNecessidadeView } from './components/QuestionarioNecessidadeView';
-import { EditorEstruturadoView } from './components/EditorEstruturadoView';
-import { AjusteNormaView } from './components/AjusteNormaView';
-import {
-  AuditSourceMode,
-  AuditorNormaView,
-} from './components/AuditorNormaView';
-import { GoogleDriveView } from './components/GoogleDriveView';
-import { AuthGateView } from './components/AuthGateView';
-import { MinhaContaView } from './components/MinhaContaView';
-import { ControleAcessoView } from './components/ControleAcessoView';
+import type { AuditSourceMode } from './components/AuditorNormaView';
+
+const GuiaOrientacaoView = React.lazy(() =>
+  import('./components/GuiaOrientacaoView').then((m) => ({
+    default: m.GuiaOrientacaoView,
+  }))
+);
+const QuestionarioNecessidadeView = React.lazy(() =>
+  import('./components/QuestionarioNecessidadeView').then((m) => ({
+    default: m.QuestionarioNecessidadeView,
+  }))
+);
+const EditorEstruturadoView = React.lazy(() =>
+  import('./components/EditorEstruturadoView').then((m) => ({
+    default: m.EditorEstruturadoView,
+  }))
+);
+const AjusteNormaView = React.lazy(() =>
+  import('./components/AjusteNormaView').then((m) => ({
+    default: m.AjusteNormaView,
+  }))
+);
+const AuditorNormaView = React.lazy(() =>
+  import('./components/AuditorNormaView').then((m) => ({
+    default: m.AuditorNormaView,
+  }))
+);
+const GoogleDriveView = React.lazy(() =>
+  import('./components/GoogleDriveView').then((m) => ({
+    default: m.GoogleDriveView,
+  }))
+);
+const AuthGateView = React.lazy(() =>
+  import('./components/AuthGateView').then((m) => ({
+    default: m.AuthGateView,
+  }))
+);
+const MinhaContaView = React.lazy(() =>
+  import('./components/MinhaContaView').then((m) => ({
+    default: m.MinhaContaView,
+  }))
+);
+const ControleAcessoView = React.lazy(() =>
+  import('./components/ControleAcessoView').then((m) => ({
+    default: m.ControleAcessoView,
+  }))
+);
+
+const ViewLoadingFallback: React.FC = () => (
+  <div className="min-h-[240px] flex flex-col items-center justify-center p-8 gap-2.5 text-slate-500">
+    <Scale className="w-5 h-5 text-slate-700 animate-pulse" />
+    <span className="text-xs font-medium">Carregando módulo...</span>
+  </div>
+);
 import {
   AuthErrorInfo,
   clearAccessToken,
@@ -371,23 +414,25 @@ export function App() {
   const [headerSyncBusy, setHeaderSyncBusy] = useState(false);
   const [headerSyncError, setHeaderSyncError] = useState<string | null>(null);
 
+  const deferredDocForSig = useDeferredValue(doc);
+
   const currentSignature = useMemo(
-    () => computeWorkspaceSignature(doc, altMeta, alteracoes),
-    [doc, altMeta, alteracoes]
+    () => computeWorkspaceSignature(deferredDocForSig, altMeta, alteracoes),
+    [deferredDocForSig, altMeta, alteracoes]
   );
 
   const normaSignature = useMemo(
     () =>
       computeWorkspaceSignature(
         {
-          ...doc,
+          ...deferredDocForSig,
           id: '',
-          observacoes: doc.observacoes ?? '',
+          observacoes: deferredDocForSig.observacoes ?? '',
         },
         DEFAULT_ALTERACAO_META,
         []
       ),
-    [doc]
+    [deferredDocForSig]
   );
 
   const altSignature = useMemo(
@@ -493,32 +538,31 @@ export function App() {
     };
   }, []);
 
-  // Persistência imediata em localStorage + redundância rápida em IndexedDB
+  // Persistência local debounced (evita travar cada tecla digitada e duplicar re-renders)
   useEffect(() => {
-    const now = new Date().toISOString();
-    try {
-      const serializedDoc = JSON.stringify(doc);
+    const flushLocal = () => {
+      const now = new Date().toISOString();
       try {
-        localStorage.setItem(STORAGE_KEYS.doc, serializedDoc);
-      } catch {
-        // Libera espaço de cache legado de snapshots antes de desistir do localStorage
+        const serializedDoc = JSON.stringify(doc);
         try {
-          localStorage.removeItem('norma_studio_recovery_v1');
           localStorage.setItem(STORAGE_KEYS.doc, serializedDoc);
         } catch {
-          // Segue garantido pelo IndexedDB logo abaixo
+          try {
+            localStorage.removeItem('norma_studio_recovery_v1');
+            localStorage.setItem(STORAGE_KEYS.doc, serializedDoc);
+          } catch {
+            // Segue garantido pelo IndexedDB logo abaixo
+          }
         }
+        localStorage.setItem(STORAGE_KEYS.docSavedAt, now);
+        localStorage.setItem(STORAGE_KEYS.altMeta, JSON.stringify(altMeta));
+        localStorage.setItem(STORAGE_KEYS.altItems, JSON.stringify(alteracoes));
+        localStorage.setItem(STORAGE_KEYS.auditText, auditText);
+        setLastLocalSavedAt(now);
+      } catch {
+        setLastLocalSavedAt(now);
       }
-      localStorage.setItem(STORAGE_KEYS.docSavedAt, now);
-      localStorage.setItem(STORAGE_KEYS.altMeta, JSON.stringify(altMeta));
-      localStorage.setItem(STORAGE_KEYS.altItems, JSON.stringify(alteracoes));
-      localStorage.setItem(STORAGE_KEYS.auditText, auditText);
-      setLastLocalSavedAt(now);
-    } catch {
-      setLastLocalSavedAt(now);
-    }
 
-    const flushIdb = () => {
       void saveWorkspaceToIndexedDB({
         doc,
         altMeta,
@@ -528,19 +572,19 @@ export function App() {
       });
     };
 
-    const timer = window.setTimeout(flushIdb, 200);
+    const timer = window.setTimeout(flushLocal, 450);
     const handleFlushOnLeave = () => {
       if (document.visibilityState === 'hidden') {
-        flushIdb();
+        flushLocal();
       }
     };
     document.addEventListener('visibilitychange', handleFlushOnLeave);
-    window.addEventListener('pagehide', flushIdb);
+    window.addEventListener('pagehide', flushLocal);
 
     return () => {
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', handleFlushOnLeave);
-      window.removeEventListener('pagehide', flushIdb);
+      window.removeEventListener('pagehide', flushLocal);
     };
   }, [doc, altMeta, alteracoes, auditText]);
 
@@ -1879,9 +1923,12 @@ export function App() {
     ? `${altMeta.atoAlteradorTipo} nº ${altMeta.atoAlteradorNumero || '___'} (Alterador)`
     : `${doc.tipo} nº ${doc.numero || '___'}`;
 
-  const handleExportPdf = () => {
+  const handleExportPdf = async () => {
     try {
       setExportBusy(true);
+      const { exportAlteracaoToPdf, exportNormaToPdf } = await import(
+        './utils/exporters'
+      );
       if (isAjusteAtivo) {
         exportAlteracaoToPdf(altMeta, alteracoes);
       } else {
@@ -1899,6 +1946,9 @@ export function App() {
   const handleExportDocx = async () => {
     try {
       setExportBusy(true);
+      const { exportAlteracaoToDocx, exportNormaToDocx } = await import(
+        './utils/exporters'
+      );
       if (isAjusteAtivo) {
         await exportAlteracaoToDocx(altMeta, alteracoes);
       } else {
@@ -1945,24 +1995,33 @@ export function App() {
 
   if (shouldShowAuthGate) {
     return (
-      <AuthGateView
-        currentUser={googleUser}
-        userProfile={userProfile}
-        isAdminUser={isAdminUser}
-        needsEmailVerification={needsEmailVerification}
-        needsProfileCompletion={needsProfileCompletion}
-        busy={isLoggingIn}
-        authError={driveAuthError}
-        statusMessage={appAuthStatus}
-        onLoginEmail={handleLoginEmail}
-        onRegisterEmail={handleRegisterEmail}
-        onLoginGoogle={handleGoogleAppSignIn}
-        onRequestReset={handleRequestReset}
-        onResendVerification={handleResendVerification}
-        onCheckVerification={handleCheckVerification}
-        onCompleteProfile={handleCompleteProfile}
-        onSignOut={handleGoogleSignOut}
-      />
+      <React.Suspense
+        fallback={
+          <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4 gap-3 text-slate-600">
+            <Scale className="w-6 h-6 text-slate-900 animate-pulse" />
+            <span className="text-xs font-medium">Carregando acesso...</span>
+          </div>
+        }
+      >
+        <AuthGateView
+          currentUser={googleUser}
+          userProfile={userProfile}
+          isAdminUser={isAdminUser}
+          needsEmailVerification={needsEmailVerification}
+          needsProfileCompletion={needsProfileCompletion}
+          busy={isLoggingIn}
+          authError={driveAuthError}
+          statusMessage={appAuthStatus}
+          onLoginEmail={handleLoginEmail}
+          onRegisterEmail={handleRegisterEmail}
+          onLoginGoogle={handleGoogleAppSignIn}
+          onRequestReset={handleRequestReset}
+          onResendVerification={handleResendVerification}
+          onCheckVerification={handleCheckVerification}
+          onCompleteProfile={handleCompleteProfile}
+          onSignOut={handleGoogleSignOut}
+        />
+      </React.Suspense>
     );
   }
 
@@ -2619,6 +2678,7 @@ export function App() {
         </header>
 
         <main className="flex-1 px-4 py-4 sm:px-6 sm:py-6 lg:px-8 max-w-[1680px] w-full mx-auto">
+          <React.Suspense fallback={<ViewLoadingFallback />}>
           {activeTab === 'guia' && (
             <GuiaOrientacaoView
               onNavigate={handleNavigate}
@@ -2978,6 +3038,7 @@ export function App() {
               }}
             />
           )}
+          </React.Suspense>
         </main>
       </div>
 

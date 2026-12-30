@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { createContext, useContext, useState } from 'react';
 import { GripVertical } from 'lucide-react';
 import { Reorder, useDragControls } from 'motion/react';
 
@@ -8,6 +8,11 @@ export const NORMA_LAYOUT_SPRING = {
   damping: 36,
   mass: 0.8,
 };
+
+// Evita sobrecarga do Framer Motion em listas extensas (ex.: centenas de artigos)
+const MAX_ANIMATED_REORDER_ITEMS = 25;
+
+const SortableGroupEnabledContext = createContext<boolean>(true);
 
 interface SortableNormaGroupProps {
   values: string[];
@@ -21,17 +26,31 @@ export const SortableNormaGroup: React.FC<SortableNormaGroupProps> = ({
   onReorder,
   className = '',
   children,
-}) => (
-  <Reorder.Group
-    axis="y"
-    as="div"
-    values={values}
-    onReorder={onReorder}
-    className={className}
-  >
-    {children}
-  </Reorder.Group>
-);
+}) => {
+  const enableReorderMotion = values.length <= MAX_ANIMATED_REORDER_ITEMS;
+
+  if (!enableReorderMotion) {
+    return (
+      <SortableGroupEnabledContext.Provider value={false}>
+        <div className={className}>{children}</div>
+      </SortableGroupEnabledContext.Provider>
+    );
+  }
+
+  return (
+    <SortableGroupEnabledContext.Provider value={true}>
+      <Reorder.Group
+        axis="y"
+        as="div"
+        values={values}
+        onReorder={onReorder}
+        className={className}
+      >
+        {children}
+      </Reorder.Group>
+    </SortableGroupEnabledContext.Provider>
+  );
+};
 
 export interface SortableDragHandleButtonProps {
   onPointerDown?: (event: React.PointerEvent<HTMLButtonElement>) => void;
@@ -74,7 +93,7 @@ interface SortableNormaItemProps {
   }) => React.ReactNode;
 }
 
-export const SortableNormaItem: React.FC<SortableNormaItemProps> = ({
+const MotionSortableNormaItem: React.FC<SortableNormaItemProps> = ({
   value,
   canDrag = true,
   className = '',
@@ -112,4 +131,18 @@ export const SortableNormaItem: React.FC<SortableNormaItemProps> = ({
       })}
     </Reorder.Item>
   );
+};
+
+export const SortableNormaItem: React.FC<SortableNormaItemProps> = (props) => {
+  const enableReorderMotion = useContext(SortableGroupEnabledContext);
+
+  if (!enableReorderMotion) {
+    return (
+      <div className={props.className}>
+        {props.children({ isDragging: false, startDrag: undefined })}
+      </div>
+    );
+  }
+
+  return <MotionSortableNormaItem {...props} />;
 };

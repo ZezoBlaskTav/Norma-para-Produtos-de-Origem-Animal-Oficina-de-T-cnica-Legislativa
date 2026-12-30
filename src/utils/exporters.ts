@@ -22,6 +22,10 @@ import {
   NormaImagemItem,
 } from '../types/norma';
 import {
+  getSuggestedFileBaseName,
+  sanitizeFileName,
+} from './fileNaming';
+import {
   dataUrlToUint8Array,
   getDocxImageType,
   getPdfImageFormat,
@@ -949,15 +953,6 @@ function triggerBlobDownload(blob: Blob, filename: string): void {
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
-}
-
-function sanitizeFileName(base: string): string {
-  return base
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
 }
 
 function buildDocxTechTable(info: TechHeaderInfo, font: string): Table {
@@ -2352,9 +2347,7 @@ export function buildAlteracaoPdfBlob(
   return pdf.output('blob');
 }
 
-export function getSuggestedFileBaseName(base: string): string {
-  return sanitizeFileName(base) || 'minuta-normativa';
-}
+export { getSuggestedFileBaseName };
 
 export async function exportNormaToDocx(doc: NormaDocument): Promise<void> {
   const blob = await buildNormaDocxBlob(doc);

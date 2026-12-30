@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { importTrie, Trie } from 'cspell-trie-lib';
+import type { Trie } from 'cspell-trie-lib';
 import ptBrTrieGzUrl from '@/node_modules/@cspell/dict-pt-br/pt_BR.trie.gz?url';
 import {
   LinguisticFieldRef,
@@ -52,13 +52,20 @@ function createTrieSpellChecker(
   customWordSet: Set<string>
 ): PortugueseSpellChecker {
   const suggestCache = new Map<string, string[]>();
+  const hasWordCache = new Map<string, boolean>();
 
   return {
     hasWord(word: string): boolean {
       if (!word) return true;
       const lower = word.toLowerCase();
       if (customWordSet.has(lower)) return true;
-      return trie.has(word) || trie.has(lower);
+      const cached = hasWordCache.get(word);
+      if (cached !== undefined) return cached;
+      const found = trie.has(word) || trie.has(lower);
+      if (hasWordCache.size < 25000) {
+        hasWordCache.set(word, found);
+      }
+      return found;
     },
     suggestWords(word: string, max = 5): string[] {
       const key = `${word.toLowerCase()}:${max}`;
@@ -69,7 +76,9 @@ function createTrieSpellChecker(
         numSuggestions: max,
         ignoreCase: true,
       });
-      suggestCache.set(key, results);
+      if (suggestCache.size < 1500) {
+        suggestCache.set(key, results);
+      }
       return results;
     },
   };
@@ -115,14 +124,17 @@ export async function loadBrowserPtBrTrie(): Promise<Trie | null> {
 
   loadPromise = (async () => {
     try {
-      const res = await fetch(ptBrTrieGzUrl);
+      const [res, trieLib] = await Promise.all([
+        fetch(ptBrTrieGzUrl),
+        import('cspell-trie-lib'),
+      ]);
       if (!res.ok) {
         return null;
       }
       const rawTrieText = await decompressGzipResponseToText(res);
       const lines = rawTrieText.split(/\r?\n/);
-      const root = importTrie(lines);
-      cachedTrie = new Trie(root);
+      const root = trieLib.importTrie(lines);
+      cachedTrie = new trieLib.Trie(root);
       return cachedTrie;
     } catch {
       return null;
@@ -187,17 +199,37 @@ export function useSpellcheck(): SpellcheckHookResult {
 
   useEffect(() => {
     let active = true;
+    let cancelIdle: (() => void) | null = null;
 
     if (!cachedTrie) {
-      loadBrowserPtBrTrie().then((loadedTrie) => {
+      const startLoad = () => {
         if (!active) return;
-        if (loadedTrie) {
-          setTrie(loadedTrie);
-          setDictionaryStatus('ready');
-        } else {
-          setDictionaryStatus('fallback');
-        }
-      });
+        loadBrowserPtBrTrie().then((loadedTrie) => {
+          if (!active) return;
+          if (loadedTrie) {
+            setTrie(loadedTrie);
+            setDictionaryStatus('ready');
+          } else {
+            setDictionaryStatus('fallback');
+          }
+        });
+      };
+
+      const win = window as Window & {
+        requestIdleCallback?: (
+          cb: () => void,
+          opts?: { timeout: number }
+        ) => number;
+        cancelIdleCallback?: (id: number) => void;
+      };
+
+      if (typeof win.requestIdleCallback === 'function') {
+        const id = win.requestIdleCallback(startLoad, { timeout: 1800 });
+        cancelIdle = () => win.cancelIdleCallback?.(id);
+      } else {
+        const timer = window.setTimeout(startLoad, 600);
+        cancelIdle = () => window.clearTimeout(timer);
+      }
     }
 
     const maybeProofreader = (
@@ -218,6 +250,7 @@ export function useSpellcheck(): SpellcheckHookResult {
 
     return () => {
       active = false;
+      cancelIdle?.();
     };
   }, []);
 

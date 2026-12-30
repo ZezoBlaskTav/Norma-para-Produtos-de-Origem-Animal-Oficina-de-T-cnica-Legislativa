@@ -737,11 +737,19 @@ export const ReviewedTextarea: React.FC<ReviewedTextareaProps> = ({
     useState<TextSelectionRange | null>(null);
   const [obsAdded, setObsAdded] = useState(false);
 
+  const prevLenRef = useRef<number>(value.length);
+
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.max(el.scrollHeight, rows * 22 + 16)}px`;
+    const minHeight = rows * 22 + 16;
+    if (value.length < prevLenRef.current || !el.style.height) {
+      el.style.height = 'auto';
+      el.style.height = `${Math.max(el.scrollHeight, minHeight)}px`;
+    } else if (el.scrollHeight > el.clientHeight) {
+      el.style.height = `${Math.max(el.scrollHeight, minHeight)}px`;
+    }
+    prevLenRef.current = value.length;
     if (backdropRef.current) {
       backdropRef.current.scrollTop = el.scrollTop;
       backdropRef.current.scrollLeft = el.scrollLeft;

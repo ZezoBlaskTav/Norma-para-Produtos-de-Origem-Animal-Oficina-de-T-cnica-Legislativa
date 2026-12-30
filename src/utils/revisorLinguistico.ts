@@ -1361,11 +1361,37 @@ function isWordKnownInDictionary(
   return false;
 }
 
+const NO_CHECKER_CACHE_KEY: object = {};
+const FIELD_ANALYSIS_CACHE = new WeakMap<
+  object,
+  Map<string, LinguisticFinding[]>
+>();
+const FIELD_ANALYSIS_CACHE_MAX = 5000;
+
+const DICT_SUGGESTION_CACHE = new Map<
+  string,
+  { alternativas: string[]; bestDistance: number }
+>();
+const DICT_SUGGESTION_CACHE_MAX = 2000;
+
+interface SuggestionBudget {
+  remainingFreshSuggests: number;
+}
+
 function buildDictionarySuggestions(
   token: string,
-  spellChecker: PortugueseSpellChecker
-): { alternativas: string[]; bestDistance: number } {
+  spellChecker: PortugueseSpellChecker,
+  budget?: SuggestionBudget
+): { alternativas: string[]; bestDistance: number; budgetSkipped?: boolean } {
   const lower = token.toLowerCase();
+  const cached = DICT_SUGGESTION_CACHE.get(lower);
+  if (cached) {
+    return {
+      alternativas: cached.alternativas.map((a) => preserveCase(token, a)),
+      bestDistance: cached.bestDistance,
+    };
+  }
+
   const rawCandidates: Array<{ word: string; dist: number }> = [];
   const seen = new Set<string>();
 
@@ -1390,8 +1416,14 @@ function buildDictionarySuggestions(
     }
   }
 
-  for (const s of spellChecker.suggestWords(lower, 6)) {
-    addCandidate(s);
+  const canRunFuzzy = !budget || budget.remainingFreshSuggests > 0;
+  if (canRunFuzzy) {
+    if (budget) {
+      budget.remainingFreshSuggests -= 1;
+    }
+    for (const s of spellChecker.suggestWords(lower, 6)) {
+      addCandidate(s);
+    }
   }
 
   rawCandidates.sort((a, b) => {
@@ -1400,11 +1432,23 @@ function buildDictionarySuggestions(
   });
 
   const bestDistance = rawCandidates[0]?.dist ?? 99;
-  const alternativas = rawCandidates
-    .slice(0, 5)
-    .map((c) => preserveCase(token, c.word));
+  const normalizedAlternativas = rawCandidates.slice(0, 5).map((c) => c.word);
 
-  return { alternativas, bestDistance };
+  if (canRunFuzzy) {
+    if (DICT_SUGGESTION_CACHE.size >= DICT_SUGGESTION_CACHE_MAX) {
+      DICT_SUGGESTION_CACHE.clear();
+    }
+    DICT_SUGGESTION_CACHE.set(lower, {
+      alternativas: normalizedAlternativas,
+      bestDistance,
+    });
+  }
+
+  return {
+    alternativas: normalizedAlternativas.map((w) => preserveCase(token, w)),
+    bestDistance,
+    budgetSkipped: !canRunFuzzy,
+  };
 }
 
 export function isPortugueseErrorFinding(finding: LinguisticFinding): boolean {
@@ -1417,7 +1461,8 @@ export function isPortugueseErrorFinding(finding: LinguisticFinding): boolean {
 export function analyzeTextFieldLinguistics(
   ctx: TextFieldContext,
   ignoredSignatures?: Set<string>,
-  spellChecker?: PortugueseSpellChecker | null
+  spellChecker?: PortugueseSpellChecker | null,
+  budget?: SuggestionBudget
 ): LinguisticFinding[] {
   const raw = ctx.text;
   if (!raw || !raw.trim()) return [];
@@ -1599,14 +1644,17 @@ export function analyzeTextFieldLinguistics(
         continue;
       }
 
-      const { alternativas, bestDistance } = buildDictionarySuggestions(
-        token,
-        spellChecker
-      );
+      const { alternativas, bestDistance, budgetSkipped } =
+        buildDictionarySuggestions(token, spellChecker, budget);
 
       // Para nomes próprios no meio da frase (Title Case), só aponta se houver
       // correção muito próxima (distância 1, ex.: "Interoperasbilidade" -> "Interoperabilidade")
-      if (!ctx.isUpperHeading && !sentenceStart && isTitleCase && bestDistance > 1) {
+      if (
+        !ctx.isUpperHeading &&
+        !sentenceStart &&
+        isTitleCase &&
+        (budgetSkipped || bestDistance > 1)
+      ) {
         continue;
       }
 
@@ -1671,12 +1719,46 @@ export function analyzeNormaLinguistics(
   const findings: LinguisticFinding[] = [];
   const byField: Record<string, LinguisticFinding[]> = {};
 
+  const useCache = !ignoredSignatures || ignoredSignatures.size === 0;
+  let fieldCache: Map<string, LinguisticFinding[]> | undefined;
+  if (useCache) {
+    const cacheKey = spellChecker || NO_CHECKER_CACHE_KEY;
+    fieldCache = FIELD_ANALYSIS_CACHE.get(cacheKey);
+    if (!fieldCache) {
+      fieldCache = new Map<string, LinguisticFinding[]>();
+      FIELD_ANALYSIS_CACHE.set(cacheKey, fieldCache);
+    } else if (fieldCache.size > FIELD_ANALYSIS_CACHE_MAX) {
+      fieldCache.clear();
+    }
+  }
+
+  const budget: SuggestionBudget = { remainingFreshSuggests: 25 };
+
   for (const ctx of contexts) {
-    const fieldFindings = analyzeTextFieldLinguistics(
-      ctx,
-      ignoredSignatures,
-      spellChecker
-    );
+    let fieldFindings: LinguisticFinding[];
+    if (fieldCache) {
+      const entryKey = `${ctx.fieldKey}|${ctx.fieldLabel}|${ctx.isNormativeDevice ? 1 : 0}|${ctx.isSubItemLowercaseStart ? 1 : 0}|${ctx.isUpperHeading ? 1 : 0}|${ctx.skipProperNounCaps ? 1 : 0}|${ctx.text}`;
+      const cached = fieldCache.get(entryKey);
+      if (cached) {
+        fieldFindings = cached;
+      } else {
+        fieldFindings = analyzeTextFieldLinguistics(
+          ctx,
+          ignoredSignatures,
+          spellChecker,
+          budget
+        );
+        fieldCache.set(entryKey, fieldFindings);
+      }
+    } else {
+      fieldFindings = analyzeTextFieldLinguistics(
+        ctx,
+        ignoredSignatures,
+        spellChecker,
+        budget
+      );
+    }
+
     if (fieldFindings.length > 0) {
       byField[ctx.fieldKey] = fieldFindings;
       findings.push(...fieldFindings);

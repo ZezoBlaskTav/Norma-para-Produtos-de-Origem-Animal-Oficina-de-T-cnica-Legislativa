@@ -1,4 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   AlertTriangle,
   ArrowDown,
@@ -380,6 +387,35 @@ function writeStoredIgnoredSignatures(sigs: Set<string>): void {
   }
 }
 
+const EMPTY_EDITOR_MARKS: StoredEditorMark[] = [];
+
+interface DeferredPreviewSheetProps {
+  docRef: NormaDocument;
+  findingsByField: Record<string, LinguisticFinding[]>;
+  highlightReview: boolean;
+  selectedFindingId: string | null;
+  marksByField: Record<string, StoredEditorMark[]>;
+  markColor: HighlightMarkColor;
+  layoutMode: string;
+  showSideObs: boolean;
+  isTech: boolean;
+  render: (previewDoc: NormaDocument) => React.ReactNode;
+}
+
+const DeferredPreviewSheet = React.memo<DeferredPreviewSheetProps>(
+  ({ docRef, render }) => <>{render(docRef)}</>,
+  (prev, next) =>
+    prev.docRef === next.docRef &&
+    prev.findingsByField === next.findingsByField &&
+    prev.highlightReview === next.highlightReview &&
+    prev.selectedFindingId === next.selectedFindingId &&
+    prev.marksByField === next.marksByField &&
+    prev.markColor === next.markColor &&
+    prev.layoutMode === next.layoutMode &&
+    prev.showSideObs === next.showSideObs &&
+    prev.isTech === next.isTech
+);
+
 export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
   doc,
   onChange,
@@ -440,6 +476,8 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
   const [collapsedTitulos, setCollapsedTitulos] = useState<
     Record<string, boolean>
   >({});
+  const autoCollapsedDocIdRef = useRef<string | null>(null);
+  const [visibleFlatCount, setVisibleFlatCount] = useState(30);
   const [collapsedSections, setCollapsedSections] = useState<{
     preliminar?: boolean;
     normativa?: boolean;
@@ -526,10 +564,15 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
     [doc.imagens]
   );
 
-  const minutaFolderPreviewName = useMemo(() => buildNormaFolderName(doc), [doc]);
+  const deferredDoc = useDeferredValue(doc);
+
+  const minutaFolderPreviewName = useMemo(
+    () => buildNormaFolderName(deferredDoc),
+    [deferredDoc]
+  );
   const imagesFolderPreviewName = useMemo(
-    () => buildNormaImagesFolderName(doc),
-    [doc]
+    () => buildNormaImagesFolderName(deferredDoc),
+    [deferredDoc]
   );
 
   const refreshDriveTokenAvailability = useCallback(async () => {
@@ -558,24 +601,60 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
     [doc.tipo]
   );
 
-  const plainText = useMemo(() => renderNormaPlainText(doc), [doc]);
-  const audit = useMemo(
-    () => auditNormaText(plainText, doc.tipo),
-    [plainText, doc.tipo]
+  const plainText = useMemo(
+    () => renderNormaPlainText(deferredDoc),
+    [deferredDoc]
   );
-  const fieldValidation = useMemo(() => validateNormaDocument(doc), [doc]);
+  const audit = useMemo(
+    () => auditNormaText(plainText, deferredDoc.tipo),
+    [plainText, deferredDoc.tipo]
+  );
+  const fieldValidation = useMemo(
+    () => validateNormaDocument(deferredDoc),
+    [deferredDoc]
+  );
   const complianceChecklist = useMemo(
-    () => buildComplianceChecklist(doc, fieldValidation, audit),
-    [doc, fieldValidation, audit]
+    () => buildComplianceChecklist(deferredDoc, fieldValidation, audit),
+    [deferredDoc, fieldValidation, audit]
   );
   const indiceRemissivo = useMemo(
-    () => generateIndiceRemissivo(doc),
-    [doc]
+    () =>
+      rightPaneMode === 'indice' ? generateIndiceRemissivo(deferredDoc) : null,
+    [deferredDoc, rightPaneMode]
   );
   const review = useMemo(
-    () => analyzeNormaLinguistics(doc, ignoredSignatures, spellChecker),
-    [doc, ignoredSignatures, spellChecker]
+    () =>
+      highlightReview || showInlineHints || rightPaneMode === 'revisor'
+        ? analyzeNormaLinguistics(deferredDoc, ignoredSignatures, spellChecker)
+        : {
+            findings: [],
+            byField: {},
+            totalOrtografia: 0,
+            totalGramatica: 0,
+            totalLinguagemJuridica: 0,
+            totalAutoCorrigiveis: 0,
+          },
+    [
+      deferredDoc,
+      ignoredSignatures,
+      spellChecker,
+      highlightReview,
+      showInlineHints,
+      rightPaneMode,
+    ]
   );
+
+  const findingsCountByArtId = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const f of review.findings) {
+      const parts = f.fieldKey.split(':');
+      if (parts.length >= 2) {
+        const artId = parts[1];
+        counts.set(artId, (counts.get(artId) || 0) + 1);
+      }
+    }
+    return counts;
+  }, [review.findings]);
 
   // Na Prévia Oficial (texto base), destacam-se apenas erros reais em português
   // (ortografia e gramática) que não tenham sido ignorados pelo usuário.
@@ -623,7 +702,7 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
       let changed = false;
       const next: StoredEditorMark[] = [];
       for (const mark of prev) {
-        const fieldText = getDocFieldText(doc, mark.fieldKey);
+        const fieldText = getDocFieldText(deferredDoc, mark.fieldKey);
         if (fieldText === null) {
           changed = true;
           continue;
@@ -647,7 +726,7 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
       }
       return prev;
     });
-  }, [doc, activeCloudNormaId]);
+  }, [deferredDoc, activeCloudNormaId]);
 
   const marksByField = useMemo(() => {
     const map: Record<string, StoredEditorMark[]> = {};
@@ -922,6 +1001,28 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
 
   const hasDivisionsInDoc = activeDivisionKind !== null;
 
+  useEffect(() => {
+    setVisibleFlatCount(30);
+    autoCollapsedDocIdRef.current = null;
+  }, [doc.id]);
+
+  useEffect(() => {
+    if (
+      doc.artigos.length > 30 &&
+      divisionGroups.length > 1 &&
+      autoCollapsedDocIdRef.current !== doc.id
+    ) {
+      autoCollapsedDocIdRef.current = doc.id;
+      const initialCollapsed: Record<string, boolean> = {};
+      divisionGroups.forEach((group, groupIdx) => {
+        if (groupIdx > 0) {
+          initialCollapsed[group.key] = true;
+        }
+      });
+      setCollapsedTitulos(initialCollapsed);
+    }
+  }, [doc.id, doc.artigos.length, divisionGroups]);
+
   const allDivisionsCollapsed = useMemo(
     () =>
       hasDivisionsInDoc &&
@@ -930,8 +1031,8 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
   );
 
   const divisionOutlineSummary = useMemo(
-    () => buildDivisionOutlineTree(doc.artigos, isTech),
-    [doc.artigos, isTech]
+    () => buildDivisionOutlineTree(deferredDoc.artigos, isTech),
+    [deferredDoc.artigos, isTech]
   );
 
   const inlineDivisionQuickLinks = useMemo(() => {
@@ -1021,8 +1122,8 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
   };
 
   const canSuggestEmenta = useMemo(
-    () => hasEmentaAnalysisContent(doc),
-    [doc]
+    () => hasEmentaAnalysisContent(deferredDoc),
+    [deferredDoc]
   );
 
   const handleGenerateEmentaSuggestion = async () => {
@@ -3045,6 +3146,12 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
             [targetGroup.key]: false,
           }));
         }
+        if (!hasDivisionsInDoc && doc.artigos.length > 40) {
+          const targetIdx = doc.artigos.findIndex((a) => a.id === targetArtId);
+          if (targetIdx >= visibleFlatCount) {
+            setVisibleFlatCount(Math.min(doc.artigos.length, targetIdx + 10));
+          }
+        }
       }
     }
 
@@ -3306,7 +3413,7 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
     fieldLabel: string,
     rawText?: string
   ) => ({
-    markedRanges: marksByField[fieldKey] || [],
+    markedRanges: marksByField[fieldKey] || EMPTY_EDITOR_MARKS,
     rawText,
     fieldLabel,
     defaultMarkColor: markColor,
@@ -3826,7 +3933,9 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
             >
               <BookOpen className="w-3.5 h-3.5 shrink-0" />
               <span className="tabular-nums">
-                Índice ({indiceRemissivo.totalAssuntos})
+                {indiceRemissivo
+                  ? `Índice (${indiceRemissivo.totalAssuntos})`
+                  : 'Índice'}
               </span>
             </button>
             <span aria-hidden="true">·</span>
@@ -6948,27 +7057,59 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                   if (!hasDivisionsInDoc) {
                     const flatGroup = divisionGroups[0];
                     if (!flatGroup) return null;
+                    const shouldPaginateFlat = flatGroup.items.length > 40;
+                    const renderedFlatItems = shouldPaginateFlat
+                      ? flatGroup.items.slice(0, visibleFlatCount)
+                      : flatGroup.items;
+                    const remainingFlatCount =
+                      flatGroup.items.length - renderedFlatItems.length;
                     return (
-                      <SortableNormaGroup
-                        values={flatGroup.items.map((item) => item.art.id)}
-                        onReorder={(nextIds) =>
-                          handleReorderArtigosInGroup(
-                            flatGroup.startIndex,
-                            flatGroup.endIndex,
-                            nextIds
-                          )
-                        }
-                        className="space-y-5"
-                      >
-                        {flatGroup.items.map((item, localIdx) =>
-                          renderArtigoCard(
-                            item.art,
-                            item.globalIndex,
-                            localIdx,
-                            flatGroup.items.length
-                          )
+                      <>
+                        <SortableNormaGroup
+                          values={renderedFlatItems.map((item) => item.art.id)}
+                          onReorder={(nextIds) =>
+                            handleReorderArtigosInGroup(
+                              flatGroup.startIndex,
+                              flatGroup.startIndex + renderedFlatItems.length - 1,
+                              nextIds
+                            )
+                          }
+                          className="space-y-5"
+                        >
+                          {renderedFlatItems.map((item, localIdx) =>
+                            renderArtigoCard(
+                              item.art,
+                              item.globalIndex,
+                              localIdx,
+                              flatGroup.items.length
+                            )
+                          )}
+                        </SortableNormaGroup>
+                        {shouldPaginateFlat && remainingFlatCount > 0 && (
+                          <div className="mt-4 flex flex-wrap items-center justify-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setVisibleFlatCount((prev) =>
+                                  Math.min(flatGroup.items.length, prev + 30)
+                                )
+                              }
+                              className="inline-flex items-center gap-1.5 rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-100 transition-colors"
+                            >
+                              {`Mostrar mais 30 artigos (${remainingFlatCount} restantes)`}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setVisibleFlatCount(flatGroup.items.length)
+                              }
+                              className="inline-flex items-center gap-1.5 rounded border border-slate-200 bg-transparent px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-white hover:text-slate-900 transition-colors"
+                            >
+                              Mostrar todos
+                            </button>
+                          </div>
                         )}
-                      </SortableNormaGroup>
+                      </>
                     );
                   }
 
@@ -7018,13 +7159,10 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                         : isTech
                           ? `Itens ${firstArtNum} a ${lastArtNum}`
                           : `${firstArtNum} a ${lastArtNum}`;
-                    const groupFindingsCount = group.items.reduce((acc, it) => {
-                      const artId = it.art.id;
-                      const artFindings = review.findings.filter((f) =>
-                        f.fieldKey.includes(`:${artId}`)
-                      );
-                      return acc + artFindings.length;
-                    }, 0);
+                    const groupFindingsCount = group.items.reduce(
+                      (acc, it) => acc + (findingsCountByArtId.get(it.art.id) || 0),
+                      0
+                    );
                     return { lastItem, rangeLabel, groupFindingsCount };
                   };
 
@@ -7754,7 +7892,9 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                   >
                     <BookOpen className="w-3.5 h-3.5" />
                     <span className="tabular-nums">
-                      Índice ({indiceRemissivo.totalAssuntos})
+                      {indiceRemissivo
+                        ? `Índice (${indiceRemissivo.totalAssuntos})`
+                        : 'Índice'}
                     </span>
                   </button>
                   <button
@@ -7853,7 +7993,7 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onAuditDraft(plainText)}
+                    onClick={() => onAuditDraft(renderNormaPlainText(doc))}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md transition-colors whitespace-nowrap"
                   >
                     <ShieldCheck className="w-3.5 h-3.5" />
@@ -8033,7 +8173,7 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                 onLocateField={handleLocateField}
                 onRunFullAudit={() => onAuditDraft(plainText)}
               />
-            ) : rightPaneMode === 'indice' ? (
+            ) : rightPaneMode === 'indice' && indiceRemissivo ? (
               <IndiceRemissivoPanel
                 doc={doc}
                 indexResult={indiceRemissivo}
@@ -8076,6 +8216,17 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                     : ''
                 }
               >
+              <DeferredPreviewSheet
+                docRef={deferredDoc}
+                findingsByField={previewFindingsByField}
+                highlightReview={highlightReview}
+                selectedFindingId={selectedFindingId}
+                marksByField={marksByField}
+                markColor={markColor}
+                layoutMode={layoutMode}
+                showSideObs={showSideObs}
+                isTech={isTech}
+                render={(doc) => (
               <article
                 className={`print-sheet bg-white border border-slate-200 rounded-xl ${
                   showSideObs && layoutMode === 'dividido'
@@ -9905,6 +10056,8 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
                   );
                 })()}
               </article>
+                )}
+              />
               {showSideObs && (
                 <ObservacoesAoLadoPanel
                   doc={doc}
@@ -10195,7 +10348,7 @@ export const EditorEstruturadoView: React.FC<EditorEstruturadoViewProps> = ({
         reviewCount={review.findings.length}
         checklistConformes={complianceChecklist.totalConformes}
         checklistTotal={complianceChecklist.totalItems}
-        indiceAssuntos={indiceRemissivo.totalAssuntos}
+        indiceAssuntos={indiceRemissivo?.totalAssuntos ?? 0}
         revisionsCount={revisions.length}
         cloudNormasCount={cloudNormas.length}
         imagesCount={validImagesCount}
